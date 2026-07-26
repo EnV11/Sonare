@@ -509,6 +509,17 @@ public class RecommendationEngine
             cachedRecommendations.AddRange(artist.Recommendations);
         }
 
+        for (int recNumber = 0; recNumber < cachedRecommendations.Count; recNumber++)
+        {
+            if (currentArtists.Any(node =>
+                    node.Name == cachedRecommendations[recNumber].Name))
+            {
+                cachedRecommendations[recNumber] = new Recommendation(string.Empty, string.Empty, 0);
+            }
+        }
+
+        cachedRecommendations.RemoveAll(item => item.Name == string.Empty);
+
         // group every occurence that has the same Name and Mbid into one, summing the scores
         // and dividing the sum by the # of occurrences (conditional mean), then applying the sigmoid curve
         var normalisedRecommendations = cachedRecommendations
