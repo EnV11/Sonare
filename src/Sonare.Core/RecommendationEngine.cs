@@ -90,6 +90,7 @@ public class RecommendationEngine
                 mbid = mbidElement.GetString();
             }
 
+            // To implement - return list of Artist object to bind to elements
             Console.WriteLine($"{name} - {mbid}");
         }
     }
@@ -252,7 +253,7 @@ public class RecommendationEngine
             .FirstOrDefault(node => node?["Name"]?.GetValue<string>() == collectionName)?.AsObject();
         var artistArray = collectionToAddArtist?["Artists"]!.AsArray();
 
-        artistToAdd = await GetSimilarFromArtist(artistToAdd);
+        artistToAdd = await GetSimilarFromArtist(artistToAdd, collectionName);
 
         // add the artist to the array of artists
         artistArray?.Add(JsonSerializer.SerializeToNode(artistToAdd));
@@ -315,13 +316,6 @@ public class RecommendationEngine
 
         if (global)
         {
-            // if the artist is already in the global exclusion list, then return error
-            if (globalArray.Any(artist => artist!.GetValue<string>() == artistName))
-            {
-                Console.WriteLine("Already in global exclusion list");
-                return;
-            }
-
             // if the artist is in a local exclusion list, remove it so only the global remains
             if (localArray.Any(artist => artist?["Name"]?.GetValue<string>() == artistName))
             {
@@ -336,12 +330,12 @@ public class RecommendationEngine
         }
         else
         {
-            // if the artist is in the global exclusion list, then return error
-            if (globalArray.Any(artist => artist!.GetValue<string>() == artistName))
-            {
-                Console.WriteLine("You cannot have an artist excluded globally and locally. Global takes priority.");
-                return;
-            }
+            // if the artist is in the global exclusion list, then return error, for ui to check later.
+            // if (globalArray.Any(artist => artist!.GetValue<string>() == artistName))
+            // {
+            //     Console.WriteLine("You cannot have an artist excluded globally and locally. Global takes priority.");
+            //     return;
+            // }
 
             // if the artist is in a local exclusion list already, remove it and re-add it with the locations specified
             if (localArray.Any(artist => artist?["Name"]?.GetValue<string>() == artistName))
@@ -368,8 +362,9 @@ public class RecommendationEngine
     /// Function to obtain recommendations given Artist object.
     /// </summary>
     /// <param name="artistInput">Artist object where recommendations is empty.</param>
+    /// <param name="collectionName">Name of the collection (if applicable), used for local dislikes.</param>
     /// <returns>Full Artist object, containing recommendations.</returns>
-    public static async Task<Artist> GetSimilarFromArtist(Artist artistInput)
+    public static async Task<Artist> GetSimilarFromArtist(Artist artistInput, string collectionName = "")
     {
         var artistName = artistInput.Name;
 
@@ -378,13 +373,23 @@ public class RecommendationEngine
         var rootObject = JsonNode.Parse(jsonString)!.AsObject();
         var dislikedNode = rootObject["disliked"]!;
         var globalArray = dislikedNode["global"]!.AsArray();
+        var localArray = dislikedNode["local"]!.AsArray();
+        var collectionArray = rootObject["collections"]!.AsArray();
+
+        var presentWorkingCollection = collectionArray
+            .FirstOrDefault(node => node?["Name"]?.GetValue<string>() == collectionName)?.AsObject();
+        var collectionMemory = presentWorkingCollection.Deserialize<Collection>();
+
+        var currentArtists = collectionMemory!.Artists;
+
+        List<Recommendation> tempRecommendations = new List<Recommendation>();
 
         // set up parameters for the http request to the artist.search endpoint
         var parameters = new Dictionary<string, string>
         {
             { "method", "artist.getSimilar" },
             { "artist", artistName },
-            { "limit", "12" },
+            { "limit", "50" },
             { "api_key", Configuration["LASTFM_API_KEY"] ?? string.Empty },
         };
 
@@ -406,7 +411,7 @@ public class RecommendationEngine
             .GetProperty("similarartists")
             .GetProperty("artist");
 
-        // for every artist in the JsonElement array, extract the name and mbid
+        // for every artist in the JsonElement array, extract the name, mbid and score
         foreach (JsonElement artist in artistArray.EnumerateArray())
         {
             var name = artist.GetProperty("name").GetString() ?? string.Empty;
@@ -415,6 +420,34 @@ public class RecommendationEngine
             if (globalArray.Any(item => item?.GetValue<string>() == name))
             {
                 continue;
+            }
+
+            // if there is a collection associated with the request
+            if (collectionName != string.Empty)
+            {
+                // check if the recommendation is disallowed ANYWHERE locally
+                var checkForDisallow = localArray.FirstOrDefault(node =>
+                    node?["Name"]?.GetValue<string>() == name);
+                var disallowLocations = new JsonArray();
+
+                // if it is disallowed somewhere, check if it's disallowed in this collection
+                if (checkForDisallow != null)
+                {
+                    disallowLocations = checkForDisallow["Locations"]!.AsArray();
+                }
+
+                // if it is disallowed in this location, do not add the artist to the recommendations
+                if (checkForDisallow != null && disallowLocations.Any(node => node?.GetValue<string>() == collectionName))
+                {
+                    continue;
+                }
+
+                // if the result is any of the artists in the collection, do not add the artist to the recommendations
+                if (currentArtists.Any(node =>
+                        node.Name == name))
+                {
+                    continue;
+                }
             }
 
             var mbid = string.Empty;
@@ -427,8 +460,10 @@ public class RecommendationEngine
             var match = Convert.ToDouble(artist.GetProperty("match").GetString());
 
             // add each recommendation to the recommendations section of the Artist
-            artistInput.Recommendations.Add(new Recommendation(name, mbid, match));
+            tempRecommendations.Add(new Recommendation(name, mbid, match));
         }
+
+        artistInput.Recommendations.AddRange(tempRecommendations.Take(12));
 
         // return the Artist object. Can be saved or manipulated once returned.
         return artistInput;
@@ -446,8 +481,6 @@ public class RecommendationEngine
         var jsonString = await File.ReadAllTextAsync(FilePath);
         var rootObject = JsonNode.Parse(jsonString)!.AsObject();
         var collectionArray = rootObject["collections"]!.AsArray();
-        var dislikedNode = rootObject["disliked"]!;
-        var localArray = dislikedNode["local"]!.AsArray();
 
         // get the object of the collection with the desired name, and deserialise the collection into a Collection object in memory
         var presentWorkingCollection = collectionArray
@@ -475,37 +508,6 @@ public class RecommendationEngine
         {
             cachedRecommendations.AddRange(artist.Recommendations);
         }
-
-        // loop through the cachedRecommendations
-        for (var recNumber = 0; recNumber < cachedRecommendations.Count; recNumber++)
-        {
-            // check if the recommendation is disallowed ANYWHERE locally
-            var checkForDisallow = localArray.FirstOrDefault(node =>
-                node?["Name"]?.GetValue<string>() == cachedRecommendations[recNumber].Name);
-            var disallowLocations = new JsonArray();
-
-            // if it is disallowed somewhere, check if it's disallowed in this collection
-            if (checkForDisallow != null)
-            {
-                disallowLocations = checkForDisallow["Locations"]!.AsArray();
-            }
-
-            // if it is disallowed in this location, set it to an empty Recommendation
-            if (checkForDisallow != null && disallowLocations.Any(node => node?.GetValue<string>() == collectionName))
-            {
-                cachedRecommendations[recNumber] = new Recommendation(string.Empty, string.Empty, 0);
-            }
-
-            // if the result is any of the current artists, set it to an empty recommendation
-            if (currentArtists.Any(node =>
-                    node.Name == cachedRecommendations[recNumber].Name))
-            {
-                cachedRecommendations[recNumber] = new Recommendation(string.Empty, string.Empty, 0);
-            }
-        }
-
-        // remove all empty recommendations
-        cachedRecommendations.RemoveAll(item => item.Name == string.Empty);
 
         // group every occurence that has the same Name and Mbid into one, summing the scores
         // and dividing the sum by the # of occurrences (conditional mean), then applying the sigmoid curve
@@ -584,7 +586,7 @@ public class RecommendationEngine
         // MAIN PROGRAM LOOP
         while (true)
         {
-            Console.WriteLine("Do you want to:\n\t1. Search\n\t2. Save\n\t3. Unsave\n\t4. Create Collection\n\t5. Rename Collection\n\t6. Delete Collection\n\t7. Add artist to collection\n\t9. Remove artist from collection\n\t10. Get recommendations of artist\n\t11. Dislike artist\n\t12. Un-Dislike artist");
+            Console.WriteLine("Do you want to:\n\t1. Search\n\t2. Save\n\t3. Unsave\n\t4. Create Collection\n\t5. Rename Collection\n\t6. Delete Collection\n\t7. Add artist to collection\n\t8. Remove artist from collection\n\t9. Get recommendations of artist\n\t10. Dislike artist\n\t11. Un-Dislike artist");
             var userChoice = Console.ReadLine();
             switch (userChoice)
             {
