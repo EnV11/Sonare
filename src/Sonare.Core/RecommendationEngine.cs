@@ -532,6 +532,7 @@ public class RecommendationEngine
         // read the file into a jsonObject (node) and extract the "disliked: []" section's node
         var jsonString = File.ReadAllText(FilePath);
         var rootObject = JsonNode.Parse(jsonString)!.AsObject();
+        var collectionArray = rootObject["collections"]!.AsArray();
         var dislikedNode = rootObject["disliked"]!;
 
         // extract the global and local array from the disliked node
@@ -559,6 +560,11 @@ public class RecommendationEngine
         // write the json back to the file
         var updatedJson = rootObject.ToJsonString(Options);
         File.WriteAllText(FilePath, updatedJson);
+
+        foreach (var collection in collectionArray)
+        {
+            GetSimilarFromCollection(collection?["Name"]?.GetValue<string>()!, 50);
+        }
     }
 
     /// <summary>
