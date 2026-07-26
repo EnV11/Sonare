@@ -253,7 +253,7 @@ public class RecommendationEngine
             .FirstOrDefault(node => node?["Name"]?.GetValue<string>() == collectionName)?.AsObject();
         var artistArray = collectionToAddArtist?["Artists"]!.AsArray();
 
-        artistToAdd = await GetSimilarFromArtist(artistToAdd, collectionName);
+        artistToAdd = await GetSimilarFromArtist(artistToAdd);
 
         // add the artist to the array of artists
         artistArray?.Add(JsonSerializer.SerializeToNode(artistToAdd));
@@ -309,6 +309,7 @@ public class RecommendationEngine
         var jsonString = File.ReadAllText(FilePath);
         var rootObject = JsonNode.Parse(jsonString)!.AsObject();
         var dislikedNode = rootObject["disliked"]!;
+        var collectionArray = rootObject["collections"]!.AsArray();
 
         // extract the global and local array from the disliked node
         var globalArray = dislikedNode["global"]!.AsArray();
@@ -356,33 +357,21 @@ public class RecommendationEngine
         // write the json back to the file
         var localUpdatedJson = rootObject.ToJsonString(Options);
         File.WriteAllText(FilePath, localUpdatedJson);
+
+        foreach (var collection in collectionArray)
+        {
+            GetSimilarFromCollection(collection?["Name"]?.GetValue<string>()!, 50);
+        }
     }
 
     /// <summary>
     /// Function to obtain recommendations given Artist object.
     /// </summary>
     /// <param name="artistInput">Artist object where recommendations is empty.</param>
-    /// <param name="collectionName">Name of the collection (if applicable), used for local dislikes.</param>
     /// <returns>Full Artist object, containing recommendations.</returns>
-    public static async Task<Artist> GetSimilarFromArtist(Artist artistInput, string collectionName = "")
+    public static async Task<Artist> GetSimilarFromArtist(Artist artistInput)
     {
         var artistName = artistInput.Name;
-
-        // read the file into a jsonObject (node) and extract the global dislikes array
-        var jsonString = await File.ReadAllTextAsync(FilePath);
-        var rootObject = JsonNode.Parse(jsonString)!.AsObject();
-        var dislikedNode = rootObject["disliked"]!;
-        var globalArray = dislikedNode["global"]!.AsArray();
-        var localArray = dislikedNode["local"]!.AsArray();
-        var collectionArray = rootObject["collections"]!.AsArray();
-
-        var presentWorkingCollection = collectionArray
-            .FirstOrDefault(node => node?["Name"]?.GetValue<string>() == collectionName)?.AsObject();
-        var collectionMemory = presentWorkingCollection.Deserialize<Collection>();
-
-        var currentArtists = collectionMemory!.Artists;
-
-        List<Recommendation> tempRecommendations = new List<Recommendation>();
 
         // set up parameters for the http request to the artist.search endpoint
         var parameters = new Dictionary<string, string>
@@ -416,40 +405,11 @@ public class RecommendationEngine
         {
             var name = artist.GetProperty("name").GetString() ?? string.Empty;
 
-            // if the array of global dislikes contains the name of the artist, do not add the artist to the recommendations
-            if (globalArray.Any(item => item?.GetValue<string>() == name))
-            {
-                continue;
-            }
+            // when displaying, filter out if in global dislikes
 
-            // if there is a collection associated with the request
-            if (collectionName != string.Empty)
-            {
-                // check if the recommendation is disallowed ANYWHERE locally
-                var checkForDisallow = localArray.FirstOrDefault(node =>
-                    node?["Name"]?.GetValue<string>() == name);
-                var disallowLocations = new JsonArray();
+            // when displaying, filter out if in local dislikes
 
-                // if it is disallowed somewhere, check if it's disallowed in this collection
-                if (checkForDisallow != null)
-                {
-                    disallowLocations = checkForDisallow["Locations"]!.AsArray();
-                }
-
-                // if it is disallowed in this location, do not add the artist to the recommendations
-                if (checkForDisallow != null && disallowLocations.Any(node => node?.GetValue<string>() == collectionName))
-                {
-                    continue;
-                }
-
-                // if the result is any of the artists in the collection, do not add the artist to the recommendations
-                if (currentArtists.Any(node =>
-                        node.Name == name))
-                {
-                    continue;
-                }
-            }
-
+            // if collection: filter out if it is an artist already in the collection
             var mbid = string.Empty;
             if (artist.TryGetProperty("mbid", out JsonElement mbidElement) &&
                 mbidElement.ValueKind != JsonValueKind.Null)
@@ -460,10 +420,8 @@ public class RecommendationEngine
             var match = Convert.ToDouble(artist.GetProperty("match").GetString());
 
             // add each recommendation to the recommendations section of the Artist
-            tempRecommendations.Add(new Recommendation(name, mbid, match));
+            artistInput.Recommendations.Add(new Recommendation(name, mbid, match));
         }
-
-        artistInput.Recommendations.AddRange(tempRecommendations.Take(12));
 
         // return the Artist object. Can be saved or manipulated once returned.
         return artistInput;
@@ -481,6 +439,11 @@ public class RecommendationEngine
         var jsonString = await File.ReadAllTextAsync(FilePath);
         var rootObject = JsonNode.Parse(jsonString)!.AsObject();
         var collectionArray = rootObject["collections"]!.AsArray();
+        var dislikedNode = rootObject["disliked"]!;
+
+        // extract the global and local array from the disliked node
+        var globalArray = dislikedNode["global"]!.AsArray();
+        var localArray = dislikedNode["local"]!.AsArray();
 
         // get the object of the collection with the desired name, and deserialise the collection into a Collection object in memory
         var presentWorkingCollection = collectionArray
@@ -500,29 +463,31 @@ public class RecommendationEngine
         // get all artists currently in the collection
         var currentArtists = collectionMemory!.Artists;
 
-        // get all cached recommendations
-        var cachedRecommendations = new List<Recommendation>();
+        var globalDislikes = globalArray
+            .Select(node => node?.GetValue<string>())
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-        // add all recommendations to cachedRecommendations
-        foreach (var artist in currentArtists)
-        {
-            cachedRecommendations.AddRange(artist.Recommendations);
-        }
-
-        for (int recNumber = 0; recNumber < cachedRecommendations.Count; recNumber++)
-        {
-            if (currentArtists.Any(node =>
-                    node.Name == cachedRecommendations[recNumber].Name))
+        var localDislikes = localArray
+            .Where(node =>
             {
-                cachedRecommendations[recNumber] = new Recommendation(string.Empty, string.Empty, 0);
-            }
-        }
+                var locations = node?["Locations"]?.AsArray();
+                return locations != null && locations.Any(loc => loc?.GetValue<string>() == collectionName);
+            })
+            .Select(node => node?["Name"]?.GetValue<string>())
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-        cachedRecommendations.RemoveAll(item => item.Name == string.Empty);
+        var existingArtists = currentArtists
+            .Select(a => a.Name)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        var finalRecommendations = currentArtists.SelectMany(artist => artist.Recommendations
+                .Where(rec => IsAllowed(rec.Name))
+                .Take(12))
+            .ToList();
 
         // group every occurence that has the same Name and Mbid into one, summing the scores
         // and dividing the sum by the # of occurrences (conditional mean), then applying the sigmoid curve
-        var normalisedRecommendations = cachedRecommendations
+        var normalisedRecommendations = finalRecommendations
             .GroupBy(x => new { x.Name, x.Mbid })
             .Select(g =>
                 new Recommendation(g.Key.Name, g.Key.Mbid, Sigmoid(g.Sum(x => x.Score) / g.Count())))
@@ -548,6 +513,13 @@ public class RecommendationEngine
 
         // sigmoid function implementation
         double Sigmoid(double rawScore) => Math.Round(100 / (1 + Math.Exp(-5 * (rawScore - 0.3))));
+
+        // helper function to check if a recommendation is allowed
+        bool IsAllowed(string recName) =>
+            !string.IsNullOrEmpty(recName) &&
+            !globalDislikes.Contains(recName) &&
+            !localDislikes.Contains(recName) &&
+            !existingArtists.Contains(recName);
     }
 
     /// <summary>
