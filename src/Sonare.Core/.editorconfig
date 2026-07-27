@@ -10,6 +10,10 @@ dotnet_diagnostic.SA1633.severity = None
 dotnet_diagnostic.SA1202.severity = None
 dotnet_diagnostic.SA1503.severity = None
 dotnet_diagnostic.SA1615.severity = None
+dotnet_diagnostic.SA1309.severity = None
+dotnet_diagnostic.SA1101.severity = None
+dotnet_diagnostic.SA1642.severity = None
+dotnet_diagnostic.SA1201.severity = None
 
 
 # CS8618: Non-nullable field must contain a non-null value when exiting constructor. Consider adding the 'required' modifier or declaring as nullable.

@@ -12,6 +12,17 @@ namespace Sonare.Core;
 // ReSharper disable once ClassNeverInstantiated.Global
 public class RecommendationEngine
 {
+    private readonly ILiteDatabase _db;
+
+    /// <summary>
+    /// Initialises a new instance of the <see cref="RecommendationEngine"/> class.
+    /// </summary>
+    /// <param name="db">database.</param>
+    public RecommendationEngine(ILiteDatabase db)
+    {
+        _db = db;
+    }
+
     // allows access to secrets (API_KEY)
     private static readonly IConfigurationRoot Configuration = InitialiseConfigBuilder();
 
@@ -37,7 +48,7 @@ public class RecommendationEngine
     /// </summary>
     /// <param name="artistName">Search query.</param>
     /// <returns>A List of tuples containing the Artist Name and Mbid.</returns>
-    public static async Task<List<(string Name, string Mbid)>> SearchAsync(string artistName)
+    public async Task<List<(string Name, string Mbid)>> SearchAsync(string artistName)
     {
         var url = $"https://ws.audioscrobbler.com/2.0/?" +
                   $"method=artist.search&artist={Uri.EscapeDataString(artistName)}" +
@@ -79,15 +90,15 @@ public class RecommendationEngine
     /// Add an artist to the saved section.
     /// </summary>
     /// <param name="artistObj">Artist object to add.</param>
-    public static async Task SaveAsync(Artist artistObj)
+    public async Task SaveAsync(Artist artistObj)
     {
         // if the recommendations are empty, then populate the recommendations
         if (artistObj.Recommendations is null or { Count: 0 })
             artistObj = await GetSimilarFromArtistAsync(artistObj);
 
         // write the artist to the saved collection in data.db
-        using var db = DbManager.GetDatabase();
-        var saved = db.GetCollection<Artist>("saved");
+        // using var db = DbManager.GetDatabase();
+        var saved = _db.GetCollection<Artist>("saved");
         saved.Insert(artistObj);
     }
 
@@ -95,34 +106,37 @@ public class RecommendationEngine
     /// Remove an artist from the saved section.
     /// </summary>
     /// <param name="artistName">Name of artist to remove.</param>
-    public static void Unsave(string artistName)
+    public async Task UnsaveAsync(string artistName)
     {
-        var db = DbManager.GetDatabase();
-        var saved = db.GetCollection<Artist>("saved");
+        await Task.Run(() =>
+        {
+            var saved = _db.GetCollection<Artist>("saved");
 
-        // remove an artist from the saved collection in data.db
-        saved.DeleteMany(artist =>
-            artist.Name.Equals(artistName, StringComparison.OrdinalIgnoreCase));
+            // remove an artist from the saved collection in data.db
+            saved.DeleteMany(artist =>
+                artist.Name.Equals(artistName, StringComparison.OrdinalIgnoreCase));
+        });
     }
 
     /// <summary>
     /// Create an empty collection given name.
     /// </summary>
     /// <param name="collectionName">Name of collection to create.</param>
-    public static void CreateCollection(string collectionName)
+    public async Task CreateCollectionAsync(string collectionName)
     {
-        var db = DbManager.GetDatabase();
+        await Task.Run(() =>
+        {
+            // yo dawg i heard you like collections soo i got a "collections" collection of Collection for your "collections"
+            ILiteCollection<Collection> collections = _db.GetCollection<Collection>("collections");
 
-        // yo dawg i heard you like collections soo i got a "collections" collection of Collection for your "collections"
-        ILiteCollection<Collection> collections = db.GetCollection<Collection>("collections");
+            // if a collection with the same name exists, then return error
+            if (collections.Exists(c => c.Name.Equals(collectionName, StringComparison.OrdinalIgnoreCase)))
+                return;
 
-        // if a collection with the same name exists, then return error
-        if (collections.Exists(c => c.Name.Equals(collectionName, StringComparison.OrdinalIgnoreCase)))
-            return;
-
-        // add the empty Collection to the collections collection in data.db
-        var newCollection = new Collection(collectionName);
-        collections.Insert(newCollection);
+            // add the empty Collection to the collections collection in data.db
+            var newCollection = new Collection(collectionName);
+            collections.Insert(newCollection);
+        });
     }
 
     /// <summary>
@@ -130,39 +144,41 @@ public class RecommendationEngine
     /// </summary>
     /// <param name="oldName">Current name of the collection (before change).</param>
     /// <param name="newName">Name you wish to change the collection to.</param>
-    public static void RenameCollection(string oldName, string newName)
+    public async Task RenameCollectionAsync(string oldName, string newName)
     {
-        using var db = DbManager.GetDatabase();
+        await Task.Run(() =>
+        {
+           // yo dawg i heard you like collections soo i got a "collections" collection of Collection for your "collections"
+            ILiteCollection<Collection> collections = _db.GetCollection<Collection>("collections");
 
-        // yo dawg i heard you like collections soo i got a "collections" collection of Collection for your "collections"
-        ILiteCollection<Collection> collections = db.GetCollection<Collection>("collections");
+            // if a collection with the same name exists, then return error
+            if (collections.Exists(c => c.Name.Equals(newName, StringComparison.OrdinalIgnoreCase)))
+                return;
 
-        // if a collection with the same name exists, then return error
-        if (collections.Exists(c => c.Name.Equals(newName, StringComparison.OrdinalIgnoreCase)))
-            return;
+            var targetCollection = collections.FindOne(c =>
+                c.Name.Equals(oldName, StringComparison.OrdinalIgnoreCase));
+            if (targetCollection is null) return;
 
-        var targetCollection = collections.FindOne(c =>
-            c.Name.Equals(oldName, StringComparison.OrdinalIgnoreCase));
-        if (targetCollection is null) return;
-
-        // update the name of the collection
-        targetCollection.Name = newName;
-        collections.Update(targetCollection);
+            // update the name of the collection
+            targetCollection.Name = newName;
+            collections.Update(targetCollection);
+        });
     }
 
     /// <summary>
     /// Delete an entire collection given the name.
     /// </summary>
     /// <param name="collectionName">Name of collection to delete.</param>
-    public static void DeleteCollection(string collectionName)
+    public async Task DeleteCollectionAsync(string collectionName)
     {
-        using var db = DbManager.GetDatabase();
+        await Task.Run(() =>
+        {
+            // yo dawg i heard you like collections soo i got a "collections" collection of Collection for your "collections"
+            ILiteCollection<Collection> collections = _db.GetCollection<Collection>("collections");
 
-        // yo dawg i heard you like collections soo i got a "collections" collection of Collection for your "collections"
-        ILiteCollection<Collection> collections = db.GetCollection<Collection>("collections");
-
-        // delete the collection where the name is equivalent to collectionName
-        collections.DeleteMany(c => c.Name.Equals(collectionName, StringComparison.OrdinalIgnoreCase));
+            // delete the collection where the name is equivalent to collectionName
+            collections.DeleteMany(c => c.Name.Equals(collectionName, StringComparison.OrdinalIgnoreCase));
+        });
     }
 
     /// <summary>
@@ -171,12 +187,10 @@ public class RecommendationEngine
     /// </summary>
     /// <param name="collectionName">Name of collection to add the artist to.</param>
     /// <param name="artistToAdd">Artist object to add to the collection.</param>
-    public static async Task AddToCollectionAsync(string collectionName, Artist artistToAdd)
+    public async Task AddToCollectionAsync(string collectionName, Artist artistToAdd)
     {
-        using var db = DbManager.GetDatabase();
-
         // yo dawg i heard you like collections soo i got a "collections" collection of Collection for your "collections"
-        ILiteCollection<Collection> collections = db.GetCollection<Collection>("collections");
+        ILiteCollection<Collection> collections = _db.GetCollection<Collection>("collections");
 
         var targetCollection = collections.FindOne(c =>
                 c.Name.Equals(collectionName, StringComparison.OrdinalIgnoreCase));
@@ -190,7 +204,7 @@ public class RecommendationEngine
         targetCollection.Artists.Add(artistToAdd);
         collections.Update(targetCollection);
 
-        GetSimilarFromCollection(collectionName, 50);
+        await GetSimilarFromCollection(collectionName, 50);
     }
 
     /// <summary>
@@ -199,25 +213,27 @@ public class RecommendationEngine
     /// </summary>
     /// <param name="collectionName">Name of collection to remove the artist from.</param>
     /// <param name="artistName">Name of artist to remove from the collection.</param>
-    public static void RemoveFromCollectionAsync(string collectionName, string artistName)
+    public async Task RemoveFromCollectionAsync(string collectionName, string artistName)
     {
-        using var db = DbManager.GetDatabase();
+        await Task.Run(async () =>
+        {
+            // yo dawg i heard you like collections soo i got a "collections" collection of Collection for your "collections"
+            ILiteCollection<Collection> collections = _db.GetCollection<Collection>("collections");
 
-        // yo dawg i heard you like collections soo i got a "collections" collection of Collection for your "collections"
-        ILiteCollection<Collection> collections = db.GetCollection<Collection>("collections");
+            var targetCollection = collections.FindOne(c =>
+                c.Name.Equals(collectionName, StringComparison.OrdinalIgnoreCase));
 
-        var targetCollection = collections.FindOne(c =>
-            c.Name.Equals(collectionName, StringComparison.OrdinalIgnoreCase));
+            if (targetCollection is null) return;
 
-        if (targetCollection is null) return;
+            // remove artist with the same name as artistName
+            int removedCount = targetCollection.Artists.RemoveAll(a =>
+                a.Name.Equals(artistName, StringComparison.OrdinalIgnoreCase));
 
-        // remove artist with the same name as artistName
-        int removedCount = targetCollection.Artists.RemoveAll(a =>
-            a.Name.Equals(artistName, StringComparison.OrdinalIgnoreCase));
-
-        // if it didn't remove anything for whatever reason, return as to not waste time refreshing the recommendations
-        if (removedCount == 0) return;
-        GetSimilarFromCollection(collectionName, 50);
+            // if it didn't remove anything for whatever reason, return as to not waste time refreshing the recommendations
+            if (removedCount == 0) return;
+            collections.Update(targetCollection);
+            await GetSimilarFromCollection(collectionName, 50);
+        });
     }
 
     /// <summary>
@@ -227,36 +243,37 @@ public class RecommendationEngine
     /// <param name="global">Boolean value, true: remove from global section, false: remove from local section.</param>
     /// <param name="artistName">Name of the artist to remove.</param>
     /// <param name="location"> If global, not necessary, but if local this parameter contains the locations disallowed.</param>
-    public static void Dislike(bool global, string artistName, List<string>? location = null)
+    public async Task DislikeAsync(bool global, string artistName, List<string>? location = null)
     {
-        using var db = DbManager.GetDatabase();
-
-        // if the dislike (global or local) is in localDislikes, delete it from localDislikes
-        var localDislikes = db.GetCollection<LocalDislike>("localDislikes");
-        localDislikes.DeleteMany(x =>
-            x.Name.Equals(artistName, StringComparison.OrdinalIgnoreCase));
-
-        if (global)
+        await Task.Run(async () =>
         {
-            // add it into globalDislikes
-            var globalDislikes = db.GetCollection<GlobalDislike>("globalDislikes");
+            // if the dislike (global or local) is in localDislikes, delete it from localDislikes
+            var localDislikes = _db.GetCollection<LocalDislike>("localDislikes");
+            localDislikes.DeleteMany(x =>
+                x.Name.Equals(artistName, StringComparison.OrdinalIgnoreCase));
 
-            globalDislikes.Insert(new GlobalDislike(artistName));
-        }
-        else
-        {
-            // add it into localDislikes
-            localDislikes.Insert(new LocalDislike(artistName, location));
-        }
+            if (global)
+            {
+                // add it into globalDislikes
+                var globalDislikes = _db.GetCollection<GlobalDislike>("globalDislikes");
 
-        // yo dawg i heard you like collections soo i got a "collections" collection of Collection for your "collections"
-        ILiteCollection<Collection> collections = db.GetCollection<Collection>("collections");
+                globalDislikes.Insert(new GlobalDislike(artistName));
+            }
+            else
+            {
+                // add it into localDislikes
+                localDislikes.Insert(new LocalDislike(artistName, location));
+            }
 
-        // refresh the recommendations of every collection
-        foreach (var collection in collections.FindAll())
-        {
-            GetSimilarFromCollection(collection.Name, 50);
-        }
+            // yo dawg i heard you like collections soo i got a "collections" collection of Collection for your "collections"
+            ILiteCollection<Collection> collections = _db.GetCollection<Collection>("collections");
+
+            // refresh the recommendations of every collection
+            foreach (var collection in collections.FindAll())
+            {
+                await GetSimilarFromCollection(collection.Name, 50);
+            }
+        });
     }
 
     /// <summary>
@@ -264,7 +281,7 @@ public class RecommendationEngine
     /// </summary>
     /// <param name="artistInput">Artist object where recommendations is empty.</param>
     /// <returns>Full Artist object, containing recommendations.</returns>
-    public static async Task<Artist> GetSimilarFromArtistAsync(Artist artistInput)
+    public async Task<Artist> GetSimilarFromArtistAsync(Artist artistInput)
     {
         if (artistInput.Recommendations.Any()) return artistInput;
 
@@ -314,67 +331,68 @@ public class RecommendationEngine
     /// </summary>
     /// <param name="collectionName">Name of collection focussed.</param>
     /// <param name="maxResults">Maximum number of results to return.</param>
-    private static void GetSimilarFromCollection(string collectionName, int maxResults)
+    private async Task GetSimilarFromCollection(string collectionName, int maxResults)
     {
-        using var db = DbManager.GetDatabase();
-
-        // yo dawg i heard you like collections soo i got a "collections" collection of Collection for your "collections"
-        ILiteCollection<Collection> collections = db.GetCollection<Collection>("collections");
-
-        var targetCollection = collections.FindOne(c =>
-            c.Name.Equals(collectionName, StringComparison.OrdinalIgnoreCase));
-
-        // if there are no artists, set the recommendations to empty and return
-        if (targetCollection.Artists is null or { Count: 0 })
+        await Task.Run(() =>
         {
-            targetCollection.Recommendations = new List<Recommendation>();
+            // yo dawg i heard you like collections soo i got a "collections" collection of Collection for your "collections"
+            ILiteCollection<Collection> collections = _db.GetCollection<Collection>("collections");
+
+            var targetCollection = collections.FindOne(c =>
+                c.Name.Equals(collectionName, StringComparison.OrdinalIgnoreCase));
+
+            // if there are no artists, set the recommendations to empty and return
+            if (targetCollection.Artists is null or { Count: 0 })
+            {
+                targetCollection.Recommendations = new List<Recommendation>();
+                collections.Update(targetCollection);
+                return;
+            }
+
+            // all artists that are disliked globally
+            var globalDislikes = _db.GetCollection<GlobalDislike>("globalDislikes")
+                .FindAll()
+                .Select(node => node.Name)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            // all locally disliked (where this collection is a location) artists
+            var localDislikes = _db.GetCollection<LocalDislike>("localDislikes")
+                .Find(x => x.Locations!.Any(loc =>
+                    loc.Equals(collectionName, StringComparison.OrdinalIgnoreCase)))
+                .Select(x => x.Name)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            // all artists in this collection
+            var existingArtists = targetCollection.Artists
+                .Select(a => a.Name)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            // get recommendations of collection
+            var normalisedRecommendations = targetCollection.Artists
+                .SelectMany(artist => artist.Recommendations)
+                .Where(rec => IsAllowed(rec.Name))
+                .GroupBy(x => new { x.Name, x.Mbid })
+                .Select(g => new Recommendation(
+                    g.Key.Name,
+                    g.Key.Mbid,
+                    Sigmoid(g.Average(x => x.Score))))
+                .OrderByDescending(x => x.Score)
+                .Take(maxResults)
+                .ToList();
+
+            targetCollection.Recommendations = normalisedRecommendations;
             collections.Update(targetCollection);
-            return;
-        }
 
-        // all artists that are disliked globally
-        var globalDislikes = db.GetCollection<GlobalDislike>("globalDislikes")
-            .FindAll()
-            .Select(node => node.Name)
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            // sigmoid function implementation
+            double Sigmoid(double rawScore) => Math.Round(100 / (1 + Math.Exp(-5 * (rawScore - 0.3))));
 
-        // all locally disliked (where this collection is a location) artists
-        var localDislikes = db.GetCollection<LocalDislike>("localDislikes")
-            .Find(x => x.Locations!.Any(loc =>
-                loc.Equals(collectionName, StringComparison.OrdinalIgnoreCase)))
-            .Select(x => x.Name)
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
-
-        // all artists in this collection
-        var existingArtists = targetCollection.Artists
-            .Select(a => a.Name)
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
-
-        // get recommendations of collection
-        var normalisedRecommendations = targetCollection.Artists
-            .SelectMany(artist => artist.Recommendations)
-            .Where(rec => IsAllowed(rec.Name))
-            .GroupBy(x => new { x.Name, x.Mbid })
-            .Select(g => new Recommendation(
-                g.Key.Name,
-                g.Key.Mbid,
-                Sigmoid(g.Average(x => x.Score))))
-            .OrderByDescending(x => x.Score)
-            .Take(maxResults)
-            .ToList();
-
-        targetCollection.Recommendations = normalisedRecommendations;
-        collections.Update(targetCollection);
-
-        // sigmoid function implementation
-        double Sigmoid(double rawScore) => Math.Round(100 / (1 + Math.Exp(-5 * (rawScore - 0.3))));
-
-        // helper function to check if a recommendation is allowed
-        bool IsAllowed(string recName) =>
-            !string.IsNullOrEmpty(recName) &&
-            !globalDislikes.Contains(recName) &&
-            !localDislikes.Contains(recName) &&
-            !existingArtists.Contains(recName);
+            // helper function to check if a recommendation is allowed
+            bool IsAllowed(string recName) =>
+                !string.IsNullOrEmpty(recName) &&
+                !globalDislikes.Contains(recName) &&
+                !localDislikes.Contains(recName) &&
+                !existingArtists.Contains(recName);
+        });
     }
 
     /// <summary>
@@ -382,43 +400,43 @@ public class RecommendationEngine
     /// </summary>
     /// <param name="global">Boolean value, true: remove from global section, false: remove from local section.</param>
     /// <param name="artistName">Name of the artist to remove.</param>
-    public static void UnDislike(bool global, string artistName)
+    public async Task UnDislikeAsync(bool global, string artistName)
     {
-        using var db = DbManager.GetDatabase();
-
-        if (global)
+        await Task.Run(async () =>
         {
-            // delete the artist with name = artistName from globalDislikes
-            var globalDislikes = db.GetCollection<GlobalDislike>("globalDislikes");
-            globalDislikes.DeleteMany(x =>
-                x.Name.Equals(artistName, StringComparison.OrdinalIgnoreCase));
-        }
-        else
-        {
-            // delete the artist with name = artistName from localDislikes
-            // to update locations of localDislikes, Dislike is ran instead with the name and locations desired
-            var localDislikes = db.GetCollection<LocalDislike>("localDislikes");
-            localDislikes.DeleteMany(x =>
-                x.Name.Equals(artistName, StringComparison.OrdinalIgnoreCase));
-        }
+            if (global)
+            {
+                // delete the artist with name = artistName from globalDislikes
+                var globalDislikes = _db.GetCollection<GlobalDislike>("globalDislikes");
+                globalDislikes.DeleteMany(x =>
+                    x.Name.Equals(artistName, StringComparison.OrdinalIgnoreCase));
+            }
+            else
+            {
+                // delete the artist with name = artistName from localDislikes
+                // to update locations of localDislikes, DislikeAsync is ran instead with the name and locations desired
+                var localDislikes = _db.GetCollection<LocalDislike>("localDislikes");
+                localDislikes.DeleteMany(x =>
+                    x.Name.Equals(artistName, StringComparison.OrdinalIgnoreCase));
+            }
 
-        // yo dawg i heard you like collections soo i got a "collections" collection of Collection for your "collections"
-        ILiteCollection<Collection> collections = db.GetCollection<Collection>("collections");
+            // yo dawg i heard you like collections soo i got a "collections" collection of Collection for your "collections"
+            ILiteCollection<Collection> collections = _db.GetCollection<Collection>("collections");
 
-        // update all collections
-        foreach (var collection in collections.FindAll())
-        {
-            GetSimilarFromCollection(collection.Name, 50);
-        }
+            // update all collections
+            foreach (var collection in collections.FindAll())
+            {
+                await GetSimilarFromCollection(collection.Name, 50);
+            }
+        });
     }
 
     /// <summary>
     /// View each saved artist.
     /// </summary>
-    public static void ViewSaved()
+    public void ViewSaved()
     {
-        using var db = DbManager.GetDatabase();
-        var saved = db.GetCollection<Artist>("saved");
+        var saved = _db.GetCollection<Artist>("saved");
 
         // (temporary) view Name, Mbid and Recommendations of every saved artist
         foreach (var i in saved.FindAll())
@@ -432,12 +450,10 @@ public class RecommendationEngine
     /// <summary>
     /// View each collection.
     /// </summary>
-    public static void ViewCollections()
+    public void ViewCollections()
     {
-        using var db = DbManager.GetDatabase();
-
         // yo dawg i heard you like collections soo i got a "collections" collection of Collection for your "collections"
-        ILiteCollection<Collection> collections = db.GetCollection<Collection>("collections");
+        ILiteCollection<Collection> collections = _db.GetCollection<Collection>("collections");
 
         // (temporary) view Name, Artists and Recommendations of every collection
         foreach (var i in collections.FindAll())
@@ -463,12 +479,10 @@ public class RecommendationEngine
     /// <summary>
     /// View each dislike.
     /// </summary>
-    public static void ViewDislikes()
+    public void ViewDislikes()
     {
-        using var db = DbManager.GetDatabase();
-
-        var globalDislikes = db.GetCollection<GlobalDislike>("globalDislikes");
-        var localDislikes = db.GetCollection<LocalDislike>("localDislikes");
+        var globalDislikes = _db.GetCollection<GlobalDislike>("globalDislikes");
+        var localDislikes = _db.GetCollection<LocalDislike>("localDislikes");
 
         // (temporary) view Name of all artists
         Console.WriteLine("Global:");
@@ -489,12 +503,12 @@ public class RecommendationEngine
     /// <summary>
     /// Temporary procedure for testing functionality in console.
     /// </summary>
-    public static async void Execute()
+    public async Task Execute()
     {
         // MAIN PROGRAM LOOP
         while (true)
         {
-            Console.WriteLine("Do you want to:\n\t1. Search\n\t2. Save\n\t3. Unsave\n\t4. Create Collection\n\t5. Rename Collection\n\t6. Delete Collection\n\t7. Add artist to collection\n\t8. Remove artist from collection\n\t9. Get recommendations of artist\n\t10. Dislike artist\n\t11. Un-Dislike artist");
+            Console.WriteLine("Do you want to:\n\t1. Search\n\t2. Save\n\t3. UnsaveAsync\n\t4. Create Collection\n\t5. Rename Collection\n\t6. Delete Collection\n\t7. Add artist to collection\n\t8. Remove artist from collection\n\t9. Get recommendations of artist\n\t10. DislikeAsync artist\n\t11. Un-DislikeAsync artist");
             var userChoice = Console.ReadLine();
             switch (userChoice)
             {
@@ -539,7 +553,7 @@ public class RecommendationEngine
                         continue;
                     }
 
-                    Unsave(artistName);
+                    await UnsaveAsync(artistName);
                     ViewSaved();
                     break;
                 }
@@ -553,7 +567,7 @@ public class RecommendationEngine
                         continue;
                     }
 
-                    CreateCollection(collectionName);
+                    await CreateCollectionAsync(collectionName);
                     ViewCollections();
                     break;
                 }
@@ -574,7 +588,7 @@ public class RecommendationEngine
                         continue;
                     }
 
-                    RenameCollection(prevName, nowName);
+                    await RenameCollectionAsync(prevName, nowName);
                     ViewCollections();
                     break;
                 }
@@ -588,7 +602,7 @@ public class RecommendationEngine
                         continue;
                     }
 
-                    DeleteCollection(collectionName);
+                    await DeleteCollectionAsync(collectionName);
                     ViewCollections();
                     break;
                 }
@@ -632,7 +646,7 @@ public class RecommendationEngine
                         continue;
                     }
 
-                    RemoveFromCollectionAsync(collectionName, artistName);
+                    await RemoveFromCollectionAsync(collectionName, artistName);
                     ViewCollections();
                     break;
                 }
@@ -679,7 +693,7 @@ public class RecommendationEngine
 
                     if (globalChoice.ToUpper() == "G")
                     {
-                        Dislike(true, artistName);
+                        await DislikeAsync(true, artistName);
                         ViewDislikes();
                         continue;
                     }
@@ -703,7 +717,7 @@ public class RecommendationEngine
                         localDislikeLocations.Add(collectionName);
                     }
 
-                    Dislike(false, artistName, localDislikeLocations);
+                    await DislikeAsync(false, artistName, localDislikeLocations);
                     ViewDislikes();
                     break;
                 }
@@ -730,12 +744,12 @@ public class RecommendationEngine
 
                     if (globalChoice.ToUpper() == "G")
                     {
-                        UnDislike(true, artistName);
+                        await UnDislikeAsync(true, artistName);
                         ViewDislikes();
                         continue;
                     }
 
-                    UnDislike(false, artistName);
+                    await UnDislikeAsync(false, artistName);
                     ViewDislikes();
                     break;
                 }

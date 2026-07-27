@@ -21,18 +21,17 @@ public static class DbManager
         return Path.Combine(appDir, "data.db");
     }
 
-    public static LiteDatabase GetDatabase()
-    {
-        return new LiteDatabase(DbPath);
-    }
-
-    public static void InitialiseDatabase()
+    /// <summary>
+    /// Initialise database if doesnt exist.
+    /// </summary>
+    /// <returns>Database object.</returns>
+    public static ILiteDatabase InitialiseDatabase()
     {
         var path = DbPath;
 
         try
         {
-            using var db = new LiteDatabase(path);
+            var db = new LiteDatabase(path);
 
             var saved = db.GetCollection<Artist>("saved");
             saved.EnsureIndex(x => x.Name, unique: true);
@@ -45,6 +44,8 @@ public static class DbManager
 
             var localDislikes = db.GetCollection<LocalDislike>("localDislikes");
             localDislikes.EnsureIndex(x => x.Name, unique: true);
+
+            return db;
         }
         catch (LiteException ex)
         {
@@ -61,7 +62,7 @@ public static class DbManager
                 Console.WriteLine("3. Create a fresh data.db file");
             }
 
-            InitialiseDatabase();
+            return InitialiseDatabase();
         }
     }
 }
