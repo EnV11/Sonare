@@ -1,3 +1,5 @@
+using LiteDB;
+
 namespace Sonare.Core.Models;
 
 /// <summary>
@@ -8,9 +10,15 @@ namespace Sonare.Core.Models;
 public class Collection(string name)
 {
     /// <summary>
-    /// Gets name of Collection.
+    /// Gets or Sets Unique ID, LiteDB sets upon creation.
     /// </summary>
-    public string Name { get; init; } = name;
+    [BsonId]
+    public ObjectId Id { get; set; }
+
+    /// <summary>
+    /// Gets or Sets name of Collection.
+    /// </summary>
+    public string Name { get; set; } = name;
 
     /// <summary>
     /// Gets list of Artist in Collection.
@@ -18,7 +26,7 @@ public class Collection(string name)
     public List<Artist> Artists { get; init; } = new List<Artist>();
 
     /// <summary>
-    /// Gets list of Recommendation in Collection.
+    /// Gets or Sets list of Recommendation in Collection.
     /// </summary>
-    public List<Recommendation> Recommendations { get; } = new List<Recommendation>();
+    public List<Recommendation> Recommendations { get; set; } = new List<Recommendation>();
 }

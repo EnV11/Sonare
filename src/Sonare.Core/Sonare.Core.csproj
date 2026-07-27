@@ -8,6 +8,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="LiteDB" Version="6.0.0-prerelease.77" />
     <PackageReference Include="Microsoft.Extensions.Configuration" Version="11.0.0-preview.6.26359.118" />
     <PackageReference Include="Microsoft.Extensions.Configuration.UserSecrets" Version="11.0.0-preview.6.26359.118" />
     <PackageReference Include="StyleCop.Analyzers" Version="1.2.0-beta.556">
