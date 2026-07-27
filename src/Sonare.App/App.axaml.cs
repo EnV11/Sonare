@@ -8,6 +8,7 @@ using Sonare.App.ViewModels;
 using Sonare.App.Views;
 using System;
 using System.IO;
+using System.Text.Json;
 using System.Threading.Tasks;
 using Sonare.Core;
 
@@ -47,6 +48,21 @@ public partial class App : Application
                 "{\n\t\"saved\": [],\n\t\"collections\": [],\n\t\"disliked\": {\n \t\t\"local\": [],\n\t\t\"global\": []\n\t}\n}");
         }
         #pragma warning restore S125
+        
+        //validate if json file is not corrupted
+        try
+        {
+            using (JsonDocument doc = JsonDocument.Parse(File.ReadAllText(filePath)));
+        }
+        catch (Exception ex)
+        {
+            // corrupted file
+            File.Move(filePath, Path.Combine(appDir, "corrupted_data.json"));
+            File.WriteAllText(filePath,
+                "{\n\t\"saved\": [],\n\t\"collections\": [],\n\t\"disliked\": {\n \t\t\"local\": [],\n\t\t\"global\": []\n\t}\n}");
+            Console.WriteLine("Corrupted file, temporary code pre-ui implementation:\n\t1. File moved to Localappdata/Sonare/corrupted_data.json\n\t2.Display warning\n\t3. new template file created");
+        }
+        
         
         AvaloniaXamlLoader.Load(this);
         

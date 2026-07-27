@@ -1,4 +1,5 @@
-﻿using System.Text.Json;
+﻿using System.Globalization;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Configuration;
 
@@ -49,65 +50,55 @@ public class RecommendationEngine
     /// Searches for Artists given a name.
     /// </summary>
     /// <param name="artistName">Search query.</param>
-    /// <returns>Task / void, allows async to carry.</returns>
-    public static async Task Search(string artistName)
+    /// <returns>A List of tuples containing the Artist Name and Mbid.</returns>
+    public static async Task<List<(string Name, string Mbid)>> SearchAsync(string artistName)
     {
-        // set up parameters for the http request to the artist.search endpoint
-        var parameters = new Dictionary<string, string>
+        var url = $"https://ws.audioscrobbler.com/2.0/?" +
+                  $"method=artist.search&artist={Uri.EscapeDataString(artistName)}" +
+                  $"&limit=15&api_key={Uri.EscapeDataString(Configuration["LASTFM_API_KEY"] ?? string.Empty)}" +
+                  $"&format=json";
+
+        // make http request
+        using var response = await Httpclient.GetAsync(url, HttpCompletionOption.ResponseHeadersRead);
+        response.EnsureSuccessStatusCode();
+
+        await using var stream = await response.Content.ReadAsStreamAsync();
+        using var doc = await JsonDocument.ParseAsync(stream);
+
+        var results = new List<(string Name, string Mbid)>();
+
+        // navigate the response json using TryGetProperty
+        if (doc.RootElement.TryGetProperty("results", out var resultsElement) &&
+            resultsElement.TryGetProperty("artistmatches", out var matchesElement) &&
+            matchesElement.TryGetProperty("artist", out var artistArrayElement) &&
+            artistArrayElement.ValueKind == JsonValueKind.Array)
         {
-            { "method", "artist.search" },
-            { "artist", artistName },
-            { "limit", "15" },
-            { "api_key", Configuration["LASTFM_API_KEY"] ?? string.Empty },
-        };
-
-        // encode the parameters into url encoding and append to the url, alongside &format=json to obtain the response in json
-        using var content = new FormUrlEncodedContent(parameters);
-        var query = await content.ReadAsStringAsync();
-        var url = $"https://ws.audioscrobbler.com/2.0/?{query}&format=json";
-
-        // make the request to the url and get raw response text
-        var response = await Httpclient.GetAsync(url);
-        var responseTextJson = await response.Content.ReadAsStringAsync();
-
-        // parse raw response text into a json document in order to manipulate it
-        using JsonDocument doc = JsonDocument.Parse(responseTextJson);
-
-        // get the JsonElement array of the contents of the required property "artist"
-        var artistArray = doc.RootElement
-            .GetProperty("results")
-            .GetProperty("artistmatches")
-            .GetProperty("artist");
-
-        // for every artist in the JsonElement array, extract the name and mbid
-        foreach (JsonElement artist in artistArray.EnumerateArray())
-        {
-            var name = artist.GetProperty("name").GetString() ?? string.Empty;
-            var mbid = string.Empty;
-            if (artist.TryGetProperty("mbid", out JsonElement mbidElement) &&
-                mbidElement.ValueKind != JsonValueKind.Null)
+            foreach (var artist in artistArrayElement.EnumerateArray())
             {
-                mbid = mbidElement.GetString();
-            }
+                var name = artist.GetProperty("name").GetString() ?? string.Empty;
+                var mbid = artist.TryGetProperty("mbid", out var mbidElement) ? mbidElement.GetString() ?? string.Empty : string.Empty;
 
-            // To implement - return list of Artist object to bind to elements
-            Console.WriteLine($"{name} - {mbid}");
+                // prepared for binding to UI Elements
+                results.Add((name, mbid));
+
+                // temporary console output for troubleshooting
+                Console.WriteLine($"{name}\t-\t{mbid}");
+            }
         }
+
+        return results;
     }
 
     /// <summary>
     /// Add an artist to the saved section.
     /// </summary>
     /// <param name="artistObj">Artist object to add.</param>
-    /// <returns>Task / void, allows await to carry.</returns>
-    public static async Task Save(Artist artistObj)
+    public static async Task SaveAsync(Artist artistObj)
     {
-        if (artistObj.Recommendations.Count == 0)
+        if (artistObj.Recommendations is null or { Count: 0 })
         {
-            artistObj = await GetSimilarFromArtist(artistObj);
+            artistObj = await GetSimilarFromArtistAsync(artistObj);
         }
-
-        Console.WriteLine($"{artistObj.Recommendations.Count}");
 
         // read the file into a jsonObject (node) and extract the "saved: []" section's array
         var jsonString = await File.ReadAllTextAsync(FilePath);
@@ -119,64 +110,61 @@ public class RecommendationEngine
         savedArray.Add(newArtistNode);
 
         // write the json back to the file
-        var updatedJson = rootObject.ToJsonString(Options);
-        await File.WriteAllTextAsync(FilePath, updatedJson);
+        await File.WriteAllTextAsync(FilePath, rootObject.ToJsonString(Options));
     }
 
     /// <summary>
     /// Remove an artist from the saved section.
     /// </summary>
     /// <param name="artistName">Name of artist to remove.</param>
-    public static void Unsave(string artistName)
+    public static async Task UnsaveAsync(string artistName)
     {
         // read the file into a jsonObject (node) and extract the "saved: []" section's array
-        var jsonString = File.ReadAllText(FilePath);
+        var jsonString = await File.ReadAllTextAsync(FilePath);
         var rootObject = JsonNode.Parse(jsonString)!.AsObject();
         var savedArray = rootObject["saved"]!.AsArray();
 
         // locate the node of the item for removal
-        var itemToRemove = savedArray.FirstOrDefault(node => node?["Name"]?.GetValue<string>() == artistName);
+        var itemToRemove = savedArray.FirstOrDefault(node =>
+            string.Equals(node?["Name"]?.GetValue<string>(), artistName, StringComparison.OrdinalIgnoreCase));
+
+        // if itemToRemove is null, return
+        if (itemToRemove is null) return;
 
         // remove the node from the array
         savedArray.Remove(itemToRemove);
 
         // write the json back to the file
-        var updatedJson = rootObject.ToJsonString(Options);
-        File.WriteAllText(FilePath, updatedJson);
+        await File.WriteAllTextAsync(FilePath, rootObject.ToJsonString(Options));
     }
 
     /// <summary>
     /// Create an empty collection given name.
     /// </summary>
     /// <param name="collectionName">Name of collection to create.</param>
-    public static void CreateCollection(string collectionName)
+    public static async Task CreateCollectionAsync(string collectionName)
     {
         // create Collection instance
         var collection = new Collection(collectionName);
 
         // read the file into a jsonObject (node) and extract the "collections: []" section's array
-        var jsonString = File.ReadAllText(FilePath);
+        var jsonString = await File.ReadAllTextAsync(FilePath);
         var rootObject = JsonNode.Parse(jsonString)!.AsObject();
         var collectionArray = rootObject["collections"]!.AsArray();
 
         // check if there's an already existing node with the same name
-        var checkExists =
-            collectionArray.FirstOrDefault(node => node?["Name"]?.GetValue<string>() == collectionName);
+        var exists = collectionArray.Any(node =>
+            string.Equals(node?["Name"]?.GetValue<string>(), collectionName, StringComparison.OrdinalIgnoreCase));
 
         // if it does exist, throw error and exit procedure
-        if (checkExists != null)
-        {
-            Console.WriteLine("name already exists, choose a different name.");
-            return;
-        }
+        if (exists) return;
 
         // serialise the Collection object into JSON and add it to the JSON array
         var newCollectionNode = JsonSerializer.SerializeToNode(collection)!;
         collectionArray.Add(newCollectionNode);
 
         // write the json back to the file
-        var updatedJson = rootObject.ToJsonString(Options);
-        File.WriteAllText(FilePath, updatedJson);
+        await File.WriteAllTextAsync(FilePath, rootObject.ToJsonString(Options));
     }
 
     /// <summary>
@@ -184,55 +172,51 @@ public class RecommendationEngine
     /// </summary>
     /// <param name="oldName">Current name of the collection (before change).</param>
     /// <param name="newName">Name you wish to change the collection to.</param>
-    public static void RenameCollection(string oldName, string newName)
+    public static async Task RenameCollectionAsync(string oldName, string newName)
     {
         // read the file into a jsonObject (node) and extract the "collections: []" section's array
-        var jsonString = File.ReadAllText(FilePath);
+        var jsonString = await File.ReadAllTextAsync(FilePath);
         var rootObject = JsonNode.Parse(jsonString)!.AsObject();
         var collectionArray = rootObject["collections"]!.AsArray();
 
-        // check if there's an already existing node with the same name
-        var checkExists = collectionArray.FirstOrDefault(node => node?["Name"]?.GetValue<string>() == newName);
+        // locate target collection to rename
+        var itemToRename = collectionArray.FirstOrDefault(node =>
+            string.Equals(node?["Name"]?.GetValue<string>(), oldName, StringComparison.OrdinalIgnoreCase));
 
-        // if it does exist, throw error and exit procedure
-        if (checkExists != null)
-        {
-            Console.WriteLine("name already exists, choose a different name.");
-            return;
-        }
+        // check if the name is in use by a different collection
+        var nameOccupied = collectionArray.Any(node =>
+            node != itemToRename &&
+            string.Equals(node?["Name"]?.GetValue<string>(), newName, StringComparison.OrdinalIgnoreCase));
 
-        // locate the node of the collection for renaming
-        var itemToRename = collectionArray.FirstOrDefault(node => node?["Name"]?.GetValue<string>() == oldName);
+        if (nameOccupied) return;
 
         // change the Name of the collection to newName
         itemToRename?["Name"] = newName;
 
         // write the json back to the file
-        var updatedJson = rootObject.ToJsonString(Options);
-        File.WriteAllText(FilePath, updatedJson);
+        await File.WriteAllTextAsync(FilePath, rootObject.ToJsonString(Options));
     }
 
     /// <summary>
     /// Delete an entire collection given the name.
     /// </summary>
     /// <param name="collectionName">Name of collection to delete.</param>
-    public static void DeleteCollection(string collectionName)
+    public static async Task DeleteCollectionAsync(string collectionName)
     {
         // read the file into a jsonObject (node) and extract the "collection: []" section's array
-        var jsonString = File.ReadAllText(FilePath);
+        var jsonString = await File.ReadAllTextAsync(FilePath);
         var rootObject = JsonNode.Parse(jsonString)!.AsObject();
         var collectionArray = rootObject["collections"]!.AsArray();
 
         // locate the node of the item for removal
-        var itemToRemove =
-            collectionArray.FirstOrDefault(node => node?["Name"]?.GetValue<string>() == collectionName);
+        var itemToRemove = collectionArray.FirstOrDefault(node =>
+                string.Equals(node?["Name"]?.GetValue<string>(), collectionName, StringComparison.OrdinalIgnoreCase));
 
         // remove the node from the array
         collectionArray.Remove(itemToRemove);
 
         // write the json back to the file
-        var updatedJson = rootObject.ToJsonString(Options);
-        File.WriteAllText(FilePath, updatedJson);
+        await File.WriteAllTextAsync(FilePath, rootObject.ToJsonString(Options));
     }
 
     /// <summary>
@@ -241,7 +225,7 @@ public class RecommendationEngine
     /// </summary>
     /// <param name="collectionName">Name of collection to add the artist to.</param>
     /// <param name="artistToAdd">Artist object to add to the collection.</param>
-    public static async void AddToCollection(string collectionName, Artist artistToAdd)
+    public static async Task AddToCollectionAsync(string collectionName, Artist artistToAdd)
     {
         // read the file into a jsonObject (node) and extract the collections: [] section's array
         var jsonString = await File.ReadAllTextAsync(FilePath);
@@ -249,20 +233,21 @@ public class RecommendationEngine
         var collectionArray = rootObject["collections"]!.AsArray();
 
         // get the object of the collection with the desired name, and get the array of artists from that object
-        var collectionToAddArtist = collectionArray
-            .FirstOrDefault(node => node?["Name"]?.GetValue<string>() == collectionName)?.AsObject();
-        var artistArray = collectionToAddArtist?["Artists"]!.AsArray();
+        var targetCollection = collectionArray.FirstOrDefault(node =>
+            string.Equals(node?["Name"]?.GetValue<string>(), collectionName, StringComparison.OrdinalIgnoreCase))?
+            .AsObject();
 
-        artistToAdd = await GetSimilarFromArtist(artistToAdd);
+        var artistArray = targetCollection!["Artists"]!.AsArray();
+
+        artistToAdd = await GetSimilarFromArtistAsync(artistToAdd);
 
         // add the artist to the array of artists
-        artistArray?.Add(JsonSerializer.SerializeToNode(artistToAdd));
+        artistArray.Add(JsonSerializer.SerializeToNode(artistToAdd));
 
         // write the json back to the file
-        var updatedJson = rootObject.ToJsonString(Options);
-        await File.WriteAllTextAsync(FilePath, updatedJson);
+        await File.WriteAllTextAsync(FilePath, rootObject.ToJsonString(Options));
 
-        GetSimilarFromCollection(collectionName, 50);
+        await GetSimilarFromCollectionAsync(collectionName, 50);
     }
 
     /// <summary>
@@ -271,29 +256,31 @@ public class RecommendationEngine
     /// </summary>
     /// <param name="collectionName">Name of collection to remove the artist from.</param>
     /// <param name="artistName">Name of artist to remove from the collection.</param>
-    public static void RemoveFromCollection(string collectionName, string artistName)
+    public static async Task RemoveFromCollectionAsync(string collectionName, string artistName)
     {
         // read the file into a jsonObject (node) and extract the "collections: []" section's array
-        var jsonString = File.ReadAllText(FilePath);
+        var jsonString = await File.ReadAllTextAsync(FilePath);
         var rootObject = JsonNode.Parse(jsonString)!.AsObject();
         var collectionArray = rootObject["collections"]!.AsArray();
 
         // get the object of the collection with the desired name, and get the array of artists from that object
-        var collectionToAddArtist = collectionArray
-            .FirstOrDefault(node => node?["Name"]?.GetValue<string>() == collectionName)?.AsObject();
-        var artistArray = collectionToAddArtist?["Artists"]!.AsArray();
+        var targetCollection = collectionArray.FirstOrDefault(node =>
+            string.Equals(node?["Name"]?.GetValue<string>(), collectionName, StringComparison.OrdinalIgnoreCase))?
+            .AsObject();
+
+        var artistArray = targetCollection!["Artists"]!.AsArray();
 
         // locate the node of the item for removal
-        var itemToRemove = artistArray?.FirstOrDefault(node => node?["Name"]?.GetValue<string>() == artistName);
+        var itemToRemove = artistArray.FirstOrDefault(node =>
+            string.Equals(node?["Name"]?.GetValue<string>(), artistName, StringComparison.OrdinalIgnoreCase));
 
         // remove the artist name from the array of artists
-        artistArray?.Remove(itemToRemove);
+        artistArray.Remove(itemToRemove);
 
         // write the json back to the file
-        var updatedJson = rootObject.ToJsonString(Options);
-        File.WriteAllText(FilePath, updatedJson);
+        await File.WriteAllTextAsync(FilePath, rootObject.ToJsonString(Options));
 
-        GetSimilarFromCollection(collectionName, 50);
+        await GetSimilarFromCollectionAsync(collectionName, 50);
     }
 
     /// <summary>
@@ -303,49 +290,30 @@ public class RecommendationEngine
     /// <param name="global">Boolean value, true: remove from global section, false: remove from local section.</param>
     /// <param name="artistName">Name of the artist to remove.</param>
     /// <param name="location"> If global, not necessary, but if local this parameter contains the locations disallowed.</param>
-    public static void Dislike(bool global, string artistName, List<string>? location = null)
+    public static async Task DislikeAsync(bool global, string artistName, List<string>? location = null)
     {
         // read the file into a jsonObject (node) and extract the "disliked: []" section's node
-        var jsonString = File.ReadAllText(FilePath);
+        var jsonString = await File.ReadAllTextAsync(FilePath);
         var rootObject = JsonNode.Parse(jsonString)!.AsObject();
-        var dislikedNode = rootObject["disliked"]!;
-        var collectionArray = rootObject["collections"]!.AsArray();
 
-        // extract the global and local array from the disliked node
+        var dislikedNode = rootObject["disliked"]!;
         var globalArray = dislikedNode["global"]!.AsArray();
         var localArray = dislikedNode["local"]!.AsArray();
 
+        var existingLocalItem = localArray.FirstOrDefault(node =>
+            string.Equals(node?["Name"]?.GetValue<string>(), artistName, StringComparison.OrdinalIgnoreCase));
+
+        if (existingLocalItem is not null)
+        {
+            localArray.Remove(existingLocalItem);
+        }
+
         if (global)
         {
-            // if the artist is in a local exclusion list, remove it so only the global remains
-            if (localArray.Any(artist => artist?["Name"]?.GetValue<string>() == artistName))
-            {
-                var itemToRemove =
-                    localArray.FirstOrDefault(node => node?["Name"]?.GetValue<string>() == artistName);
-                localArray.Remove(itemToRemove);
-            }
-
-            // serialise the string into json and add it to the global array
-            var globalDislikeElement = JsonSerializer.SerializeToElement(artistName);
-            globalArray.Add(globalDislikeElement);
+            globalArray.Add(JsonValue.Create(artistName));
         }
         else
         {
-            // if the artist is in the global exclusion list, then return error, for ui to check later.
-            // if (globalArray.Any(artist => artist!.GetValue<string>() == artistName))
-            // {
-            //     Console.WriteLine("You cannot have an artist excluded globally and locally. Global takes priority.");
-            //     return;
-            // }
-
-            // if the artist is in a local exclusion list already, remove it and re-add it with the locations specified
-            if (localArray.Any(artist => artist?["Name"]?.GetValue<string>() == artistName))
-            {
-                var itemToRemove =
-                    localArray.FirstOrDefault(node => node?["Name"]?.GetValue<string>() == artistName);
-                localArray.Remove(itemToRemove);
-            }
-
             // instantiate the LocalDislike object so we can serialise it
             var dislikedArtist = new LocalDislike(artistName, location);
 
@@ -355,12 +323,12 @@ public class RecommendationEngine
         }
 
         // write the json back to the file
-        var localUpdatedJson = rootObject.ToJsonString(Options);
-        File.WriteAllText(FilePath, localUpdatedJson);
+        await File.WriteAllTextAsync(FilePath, rootObject.ToJsonString(Options));
 
+        var collectionArray = rootObject["collections"]!.AsArray();
         foreach (var collection in collectionArray)
         {
-            GetSimilarFromCollection(collection?["Name"]?.GetValue<string>()!, 50);
+            await GetSimilarFromCollectionAsync(collection!["Name"]!.GetValue<string>(), 50);
         }
     }
 
@@ -369,61 +337,45 @@ public class RecommendationEngine
     /// </summary>
     /// <param name="artistInput">Artist object where recommendations is empty.</param>
     /// <returns>Full Artist object, containing recommendations.</returns>
-    public static async Task<Artist> GetSimilarFromArtist(Artist artistInput)
+    public static async Task<Artist> GetSimilarFromArtistAsync(Artist artistInput)
     {
-        var artistName = artistInput.Name;
+        var url = $"https://ws.audioscrobbler.com/2.0/?" +
+                  $"method=artist.getSimilar&artist={Uri.EscapeDataString(artistInput.Name)}" +
+                  $"&limit=50&api_key={Uri.EscapeDataString(Configuration["LASTFM_API_KEY"] ?? string.Empty)}" +
+                  $"&format=json";
 
-        // set up parameters for the http request to the artist.search endpoint
-        var parameters = new Dictionary<string, string>
+        using var response = await Httpclient.GetAsync(url, HttpCompletionOption.ResponseHeadersRead);
+        response.EnsureSuccessStatusCode();
+
+        await using var stream = await response.Content.ReadAsStreamAsync();
+        using var doc = await JsonDocument.ParseAsync(stream);
+
+        // if none of the properties exist, return as a failure
+        if (!doc.RootElement.TryGetProperty("similarartists", out var similarElement) ||
+            !similarElement.TryGetProperty("artist", out var artistArrayElement) ||
+            artistArrayElement.ValueKind != JsonValueKind.Array)
         {
-            { "method", "artist.getSimilar" },
-            { "artist", artistName },
-            { "limit", "50" },
-            { "api_key", Configuration["LASTFM_API_KEY"] ?? string.Empty },
-        };
-
-        // encode the parameters into url encoding and append to the url, alongside &format=json to obtain the response in json
-        using var content = new FormUrlEncodedContent(parameters);
-        var query = await content.ReadAsStringAsync();
-
-        var url = $"https://ws.audioscrobbler.com/2.0/?{query}&format=json";
-
-        // make the request to the url and get raw response text
-        var response = await Httpclient.GetAsync(url);
-        var responseTextJson = await response.Content.ReadAsStringAsync();
-
-        // parse raw response text into a json document in order to manipulate it
-        using var doc = JsonDocument.Parse(responseTextJson);
-
-        // get the JsonElement array of the contents of the required property "artist"
-        var artistArray = doc.RootElement
-            .GetProperty("similarartists")
-            .GetProperty("artist");
+            return artistInput;
+        }
 
         // for every artist in the JsonElement array, extract the name, mbid and score
-        foreach (JsonElement artist in artistArray.EnumerateArray())
+        foreach (JsonElement artist in artistArrayElement.EnumerateArray())
         {
             var name = artist.GetProperty("name").GetString() ?? string.Empty;
+            var mbid = artist.TryGetProperty("mbid", out var mbidElement) && mbidElement.ValueKind != JsonValueKind.Null
+                ? mbidElement.GetString() ?? string.Empty
+                : string.Empty;
 
-            // when displaying, filter out if in global dislikes
-
-            // when displaying, filter out if in local dislikes
-
-            // if collection: filter out if it is an artist already in the collection
-            var mbid = string.Empty;
-            if (artist.TryGetProperty("mbid", out JsonElement mbidElement) &&
-                mbidElement.ValueKind != JsonValueKind.Null)
+            var match = 0.0d;
+            if (artist.TryGetProperty("match", out var matchElement))
             {
-                mbid = mbidElement.GetString();
+                double.TryParse(matchElement.GetString(), NumberStyles.Any, CultureInfo.InvariantCulture, out match);
             }
 
-            var match = Convert.ToDouble(artist.GetProperty("match").GetString());
-
-            // add each recommendation to the recommendations section of the Artist
             artistInput.Recommendations.Add(new Recommendation(name, mbid, match));
         }
 
-        // return the Artist object. Can be saved or manipulated once returned.
+        // return the Artist object.
         return artistInput;
     }
 
@@ -433,11 +385,12 @@ public class RecommendationEngine
     /// </summary>
     /// <param name="collectionName">Name of collection focussed.</param>
     /// <param name="maxResults">Maximum number of results to return.</param>
-    private static async void GetSimilarFromCollection(string collectionName, int maxResults)
+    private static async Task GetSimilarFromCollectionAsync(string collectionName, int maxResults)
     {
         // read the file into a jsonObject (node) and extract the "collections: []" section's array and local dislikes array
         var jsonString = await File.ReadAllTextAsync(FilePath);
         var rootObject = JsonNode.Parse(jsonString)!.AsObject();
+
         var collectionArray = rootObject["collections"]!.AsArray();
         var dislikedNode = rootObject["disliked"]!;
 
@@ -447,52 +400,47 @@ public class RecommendationEngine
 
         // get the object of the collection with the desired name, and deserialise the collection into a Collection object in memory
         var presentWorkingCollection = collectionArray
-            .FirstOrDefault(node => node?["Name"]?.GetValue<string>() == collectionName)?.AsObject();
+            .FirstOrDefault(node => string.Equals(node?["Name"]?.GetValue<string>(), collectionName, StringComparison.OrdinalIgnoreCase))?
+            .AsObject();
+
         var collectionMemory = presentWorkingCollection.Deserialize<Collection>();
-
-        if (presentWorkingCollection == null)
-        {
-            return;
-        }
-
-        var presentWorkingCollectionRecommendations = presentWorkingCollection["Recommendations"]!.AsArray();
-
-        // clear all outdated recommendations from the recommendations section
-        presentWorkingCollectionRecommendations.Clear();
-
-        // get all artists currently in the collection
-        var currentArtists = collectionMemory!.Artists;
+        if (collectionMemory?.Artists is null) return;
 
         var globalDislikes = globalArray
             .Select(node => node?.GetValue<string>())
+            .OfType<string>()
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         var localDislikes = localArray
-            .Where(node =>
-            {
-                var locations = node?["Locations"]?.AsArray();
-                return locations != null && locations.Any(loc => loc?.GetValue<string>() == collectionName);
-            })
+            .Where(node => node?["Locations"]?.AsArray()
+                .Any(loc => string.Equals(
+                    loc?.GetValue<string>(),
+                    collectionName,
+                    StringComparison.OrdinalIgnoreCase)) ?? false)
             .Select(node => node?["Name"]?.GetValue<string>())
+            .OfType<string>()
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-        var existingArtists = currentArtists
+        var existingArtists = collectionMemory.Artists
             .Select(a => a.Name)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-        var finalRecommendations = currentArtists.SelectMany(artist => artist.Recommendations
-                .Where(rec => IsAllowed(rec.Name))
-                .Take(12))
+        var normalisedRecommendations = collectionMemory.Artists
+            .SelectMany(artist => artist.Recommendations)
+            .Where(rec => IsAllowed(rec.Name))
+            .GroupBy(x => new { x.Name, x.Mbid })
+            .Select(g => new Recommendation(
+                g.Key.Name,
+                g.Key.Mbid,
+                Sigmoid(g.Average(x => x.Score))))
+            .OrderByDescending(x => x.Score)
+            .Take(maxResults)
             .ToList();
 
-        // group every occurence that has the same Name and Mbid into one, summing the scores
-        // and dividing the sum by the # of occurrences (conditional mean), then applying the sigmoid curve
-        var normalisedRecommendations = finalRecommendations
-            .GroupBy(x => new { x.Name, x.Mbid })
-            .Select(g =>
-                new Recommendation(g.Key.Name, g.Key.Mbid, Sigmoid(g.Sum(x => x.Score) / g.Count())))
-            .OrderByDescending(x => x.Score)
-            .ToList();
+        var recsArray = presentWorkingCollection!["Recommendations"]!.AsArray();
+
+        // clear all outdated recommendations from the recommendations section
+        recsArray.Clear();
 
         // add the recommendations to the recommendations section
         for (var count = 0; count < normalisedRecommendations.Count; count++)
@@ -502,13 +450,12 @@ public class RecommendationEngine
                 break;
             }
 
-            presentWorkingCollectionRecommendations.Add(JsonSerializer.SerializeToNode(
+            recsArray.Add(JsonSerializer.SerializeToNode(
                 normalisedRecommendations[count]));
         }
 
         // write the json back to the file
-        var updatedJson = rootObject.ToJsonString(Options);
-        await File.WriteAllTextAsync(FilePath, updatedJson);
+        await File.WriteAllTextAsync(FilePath, rootObject.ToJsonString(Options));
         return;
 
         // sigmoid function implementation
@@ -527,10 +474,10 @@ public class RecommendationEngine
     /// </summary>
     /// <param name="global">Boolean value, true: remove from global section, false: remove from local section.</param>
     /// <param name="artistName">Name of the artist to remove.</param>
-    public static void UnDislike(bool global, string artistName)
+    public static async Task UnDislikeAsync(bool global, string artistName)
     {
         // read the file into a jsonObject (node) and extract the "disliked: []" section's node
-        var jsonString = File.ReadAllText(FilePath);
+        var jsonString = await File.ReadAllTextAsync(FilePath);
         var rootObject = JsonNode.Parse(jsonString)!.AsObject();
         var collectionArray = rootObject["collections"]!.AsArray();
         var dislikedNode = rootObject["disliked"]!;
@@ -542,7 +489,8 @@ public class RecommendationEngine
         if (global)
         {
             // locate the node of the item for removal
-            var itemToRemove = globalArray.FirstOrDefault(node => node!.GetValue<string>() == artistName);
+            var itemToRemove = globalArray.FirstOrDefault(node =>
+                string.Equals(node!.GetValue<string>(), artistName, StringComparison.OrdinalIgnoreCase));
 
             // remove the node from the global array
             globalArray.Remove(itemToRemove);
@@ -558,12 +506,11 @@ public class RecommendationEngine
         }
 
         // write the json back to the file
-        var updatedJson = rootObject.ToJsonString(Options);
-        File.WriteAllText(FilePath, updatedJson);
+        await File.WriteAllTextAsync(FilePath, rootObject.ToJsonString(Options));
 
         foreach (var collection in collectionArray)
         {
-            GetSimilarFromCollection(collection?["Name"]?.GetValue<string>()!, 50);
+            await GetSimilarFromCollectionAsync(collection?["Name"]?.GetValue<string>()!, 50);
         }
     }
 
@@ -592,7 +539,7 @@ public class RecommendationEngine
                         continue;
                     }
 
-                    await Search(artistName);
+                    await SearchAsync(artistName);
                     break;
                 }
 
@@ -606,7 +553,7 @@ public class RecommendationEngine
                     }
 
                     var artistToSave = new Artist(artistName, "abcd_mbid");
-                    await Save(artistToSave);
+                    await SaveAsync(artistToSave);
                     break;
                 }
 
@@ -619,7 +566,7 @@ public class RecommendationEngine
                         continue;
                     }
 
-                    Unsave(artistName);
+                    await UnsaveAsync(artistName);
                     break;
                 }
 
@@ -632,7 +579,7 @@ public class RecommendationEngine
                         continue;
                     }
 
-                    CreateCollection(collectionName);
+                    await CreateCollectionAsync(collectionName);
                     break;
                 }
 
@@ -652,7 +599,7 @@ public class RecommendationEngine
                         continue;
                     }
 
-                    RenameCollection(prevName, nowName);
+                    await RenameCollectionAsync(prevName, nowName);
                     break;
                 }
 
@@ -665,7 +612,7 @@ public class RecommendationEngine
                         continue;
                     }
 
-                    DeleteCollection(collectionName);
+                    await DeleteCollectionAsync(collectionName);
                     break;
                 }
 
@@ -687,7 +634,7 @@ public class RecommendationEngine
 
                     var artistInstance = new Artist(artistName, "abcd_mbid");
 
-                    AddToCollection(collectionName, artistInstance);
+                    await AddToCollectionAsync(collectionName, artistInstance);
                     break;
                 }
 
@@ -707,7 +654,7 @@ public class RecommendationEngine
                         continue;
                     }
 
-                    RemoveFromCollection(collectionName, artistName);
+                    await RemoveFromCollectionAsync(collectionName, artistName);
                     break;
                 }
 
@@ -722,7 +669,7 @@ public class RecommendationEngine
 
                     var artistInput = new Artist(artistName, "abcd_mbid");
 
-                    artistInput = await GetSimilarFromArtist(artistInput);
+                    artistInput = await GetSimilarFromArtistAsync(artistInput);
                     foreach (var rec in artistInput.Recommendations)
                     {
                         Console.WriteLine($"{rec.Name}, {rec.Mbid}, {rec.Score}");
@@ -753,7 +700,7 @@ public class RecommendationEngine
 
                     if (globalChoice.ToUpper() == "G")
                     {
-                        Dislike(true, artistName);
+                        await DislikeAsync(true, artistName);
                         continue;
                     }
 
@@ -775,7 +722,7 @@ public class RecommendationEngine
                         localDislikeLocations.Add(collectionName);
                     }
 
-                    Dislike(false, artistName, localDislikeLocations);
+                    await DislikeAsync(false, artistName, localDislikeLocations);
                     break;
                 }
 
@@ -801,11 +748,11 @@ public class RecommendationEngine
 
                     if (globalChoice.ToUpper() == "G")
                     {
-                        UnDislike(true, artistName);
+                        await UnDislikeAsync(true, artistName);
                         continue;
                     }
 
-                    UnDislike(false, artistName);
+                    await UnDislikeAsync(false, artistName);
                     break;
                 }
             }
