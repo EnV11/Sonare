@@ -2,13 +2,13 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Configuration;
+using Sonare.Core.Models;
 
 namespace Sonare.Core;
 
 /// <summary>
 /// Main Class.
 /// </summary>
-// ReSharper disable once ClassNeverInstantiated.Global
 public class RecommendationEngine
 {
     // get path to local app data directory depending on filesystem and OS (~/.local/share)
@@ -758,97 +758,4 @@ public class RecommendationEngine
             }
         }
     }
-}
-
-// CLASSES
-
-/// <summary>
-/// Artist class,
-/// Primarily used for Serialisation to JSON.
-/// </summary>
-/// <param name="name">Name of Artist for initialisation.</param>
-/// <param name="mbid">MBid of Artist for MusicBrainz API / Obtaining images.</param>
-public class Artist(string name, string mbid)
-{
-    /// <summary>
-    /// Gets or Sets name of Artist.
-    /// </summary>
-    public string Name { get; set; } = name;
-
-    /// <summary>
-    /// Gets or Sets MBid of Artist.
-    /// </summary>
-    public string Mbid { get; set; } = mbid;
-
-    /// <summary>
-    /// Gets or Sets list of recommendations of Artist.
-    /// </summary>
-    public List<Recommendation> Recommendations { get; set; } = new List<Recommendation>();
-}
-
-/// <summary>
-/// Recommendation class,
-/// Used for recommendations of artists (from artists OR collections).
-/// </summary>
-/// <param name="name">Name of Artist for initialisation.</param>
-/// <param name="mbid">MBid of Artist for MusicBrainz API / Obtaining images.</param>
-/// <param name="score">Score of Artist for rating suggestions.</param>
-public class Recommendation(string name, string? mbid, double score)
-{
-    /// <summary>
-    /// Gets or Sets name of Recommendation.
-    /// </summary>
-    public string Name { get; set; } = name;
-
-    /// <summary>
-    /// Gets or Sets MBid of Recommendation.
-    /// </summary>
-    public string? Mbid { get; set; } = mbid;
-
-    /// <summary>
-    /// Gets or Sets Score of Recommendation.
-    /// </summary>
-    public double Score { get; set; } = score;
-}
-
-/// <summary>
-/// Collection class,
-/// Stores artists and recommendations.
-/// </summary>
-/// <param name="name">Name of Collection for initialisation.</param>
-public class Collection(string name)
-{
-    /// <summary>
-    /// Gets name of Collection.
-    /// </summary>
-    public string Name { get; init; } = name;
-
-    /// <summary>
-    /// Gets list of Artist in Collection.
-    /// </summary>
-    public List<Artist> Artists { get; init; } = new List<Artist>();
-
-    /// <summary>
-    /// Gets list of Recommendation in Collection.
-    /// </summary>
-    public List<Recommendation> Recommendations { get; } = new List<Recommendation>();
-}
-
-/// <summary>
-/// LocalDislike class,
-/// Used entirely as a template for serialisation to JSON.
-/// </summary>
-/// <param name="name">Name for the artist.</param>
-/// <param name="locations">Locations for where the artist is disliked.</param>
-public class LocalDislike(string name, List<string>? locations)
-{
-    /// <summary>
-    /// Gets or Sets name of disliked Artist.
-    /// </summary>
-    public string Name { get; set; } = name;
-
-    /// <summary>
-    /// Gets or Sets locations Artist is disliked in.
-    /// </summary>
-    public List<string>? Locations { get; set; } = locations;
 }
