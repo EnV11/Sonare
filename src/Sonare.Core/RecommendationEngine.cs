@@ -9,7 +9,6 @@ namespace Sonare.Core;
 /// <summary>
 /// Main Class for backend handling.
 /// </summary>
-// ReSharper disable once ClassNeverInstantiated.Global
 public class RecommendationEngine
 {
     private readonly ILiteDatabase _db;
@@ -28,6 +27,9 @@ public class RecommendationEngine
 
     // initialise a HttpClient for Http Requests
     private static readonly HttpClient Httpclient = new HttpClient();
+
+    // initialise the Deezer service
+    private static readonly DeezerService Deezer = new DeezerService();
 
     /// <summary>
     /// create an IConfigurationRoot object in order to access secrets.
@@ -48,7 +50,7 @@ public class RecommendationEngine
     /// </summary>
     /// <param name="artistName">Search query.</param>
     /// <returns>A List of tuples containing the Artist Name and Mbid.</returns>
-    public async Task<List<(string Name, string Mbid)>> SearchAsync(string artistName)
+    public async Task<List<Artist>> SearchAsync(string artistName)
     {
         var url = $"https://ws.audioscrobbler.com/2.0/?" +
                   $"method=artist.search&artist={Uri.EscapeDataString(artistName)}" +
@@ -62,7 +64,7 @@ public class RecommendationEngine
         await using var stream = await response.Content.ReadAsStreamAsync();
         using var doc = await JsonDocument.ParseAsync(stream);
 
-        var results = new List<(string Name, string Mbid)>();
+        var results = new List<Artist>();
 
         // navigate the response JSON using TryGetProperty
         if (doc.RootElement.TryGetProperty("results", out var resultsElement) &&
@@ -74,9 +76,10 @@ public class RecommendationEngine
             {
                 var name = artist.GetProperty("name").GetString() ?? string.Empty;
                 var mbid = artist.TryGetProperty("mbid", out var mbidElement) ? mbidElement.GetString() ?? string.Empty : string.Empty;
+                var image = await Deezer.GetArtistImageAsync(name);
 
                 // prepared for binding to UI Elements
-                results.Add((name, mbid));
+                results.Add(new Artist(name, mbid, image));
 
                 // temporary console output for troubleshooting
                 Console.WriteLine($"{name}\t-\t{mbid}");
@@ -122,20 +125,21 @@ public class RecommendationEngine
     /// Create an empty collection given name.
     /// </summary>
     /// <param name="collectionName">Name of collection to create.</param>
-    public async Task CreateCollectionAsync(string collectionName)
+    public async Task<bool> CreateCollectionAsync(string collectionName)
     {
-        await Task.Run(() =>
+        return await Task.Run(() =>
         {
             // yo dawg i heard you like collections soo i got a "collections" collection of Collection for your "collections"
             ILiteCollection<Collection> collections = _db.GetCollection<Collection>("collections");
 
             // if a collection with the same name exists, then return error
             if (collections.Exists(c => c.Name.Equals(collectionName, StringComparison.OrdinalIgnoreCase)))
-                return;
+                return false;
 
             // add the empty Collection to the collections collection in data.db
             var newCollection = new Collection(collectionName);
             collections.Insert(newCollection);
+            return true;
         });
     }
 
@@ -144,24 +148,24 @@ public class RecommendationEngine
     /// </summary>
     /// <param name="oldName">Current name of the collection (before change).</param>
     /// <param name="newName">Name you wish to change the collection to.</param>
-    public async Task RenameCollectionAsync(string oldName, string newName)
+    public async Task<bool> RenameCollectionAsync(string oldName, string newName)
     {
-        await Task.Run(() =>
+        return await Task.Run(() =>
         {
            // yo dawg i heard you like collections soo i got a "collections" collection of Collection for your "collections"
             ILiteCollection<Collection> collections = _db.GetCollection<Collection>("collections");
 
             // if a collection with the same name exists, then return error
             if (collections.Exists(c => c.Name.Equals(newName, StringComparison.OrdinalIgnoreCase)))
-                return;
+                return false;
 
             var targetCollection = collections.FindOne(c =>
                 c.Name.Equals(oldName, StringComparison.OrdinalIgnoreCase));
-            if (targetCollection is null) return;
 
             // update the name of the collection
             targetCollection.Name = newName;
             collections.Update(targetCollection);
+            return true;
         });
     }
 
@@ -195,8 +199,6 @@ public class RecommendationEngine
         var targetCollection = collections.FindOne(c =>
                 c.Name.Equals(collectionName, StringComparison.OrdinalIgnoreCase));
 
-        if (targetCollection is null) return;
-
         // gets recommendations of artist if they're empty
         if (artistToAdd.Recommendations is null or { Count: 0 })
             artistToAdd = await GetSimilarFromArtistAsync(artistToAdd);
@@ -204,7 +206,7 @@ public class RecommendationEngine
         targetCollection.Artists.Add(artistToAdd);
         collections.Update(targetCollection);
 
-        await GetSimilarFromCollection(collectionName, 50);
+        await GetSimilarFromCollectionAsync(collectionName, 50);
     }
 
     /// <summary>
@@ -223,8 +225,6 @@ public class RecommendationEngine
             var targetCollection = collections.FindOne(c =>
                 c.Name.Equals(collectionName, StringComparison.OrdinalIgnoreCase));
 
-            if (targetCollection is null) return;
-
             // remove artist with the same name as artistName
             int removedCount = targetCollection.Artists.RemoveAll(a =>
                 a.Name.Equals(artistName, StringComparison.OrdinalIgnoreCase));
@@ -232,7 +232,7 @@ public class RecommendationEngine
             // if it didn't remove anything for whatever reason, return as to not waste time refreshing the recommendations
             if (removedCount == 0) return;
             collections.Update(targetCollection);
-            await GetSimilarFromCollection(collectionName, 50);
+            await GetSimilarFromCollectionAsync(collectionName, 50);
         });
     }
 
@@ -271,7 +271,7 @@ public class RecommendationEngine
             // refresh the recommendations of every collection
             foreach (var collection in collections.FindAll())
             {
-                await GetSimilarFromCollection(collection.Name, 50);
+                await GetSimilarFromCollectionAsync(collection.Name, 50);
             }
         });
     }
@@ -318,7 +318,7 @@ public class RecommendationEngine
                 double.TryParse(matchElement.GetString(), NumberStyles.Any, CultureInfo.InvariantCulture, out match);
             }
 
-            artistInput.Recommendations.Add(new Recommendation(name, mbid, match));
+            artistInput.Recommendations.Add(new Recommendation(name, mbid, match, await Deezer.GetArtistImageAsync(name)));
         }
 
         // return the Artist object.
@@ -327,11 +327,11 @@ public class RecommendationEngine
 
     /// <summary>
     /// Accumulate cached recommendations from each artist and normalise into a 0-100 score.
-    /// Runs automatically upon AddToCollection() or RemoveFromCollection().
+    /// Runs automatically upon AddToCollection() or RemoveFromCollection() or Dislike() or UnDislike().
     /// </summary>
     /// <param name="collectionName">Name of collection focussed.</param>
     /// <param name="maxResults">Maximum number of results to return.</param>
-    private async Task GetSimilarFromCollection(string collectionName, int maxResults)
+    private async Task GetSimilarFromCollectionAsync(string collectionName, int maxResults)
     {
         await Task.Run(() =>
         {
@@ -369,13 +369,14 @@ public class RecommendationEngine
 
             // get recommendations of collection
             var normalisedRecommendations = targetCollection.Artists
-                .SelectMany(artist => artist.Recommendations)
+                .SelectMany((Artist artist) => artist.Recommendations)
                 .Where(rec => IsAllowed(rec.Name))
-                .GroupBy(x => new { x.Name, x.Mbid })
+                .GroupBy(x => new { x.Name, x.Mbid, x.Image })
                 .Select(g => new Recommendation(
                     g.Key.Name,
                     g.Key.Mbid,
-                    Sigmoid(g.Average(x => x.Score))))
+                    Sigmoid(g.Average(x => x.Score)),
+                    g.Key.Image))
                 .OrderByDescending(x => x.Score)
                 .Take(maxResults)
                 .ToList();
@@ -426,7 +427,7 @@ public class RecommendationEngine
             // update all collections
             foreach (var collection in collections.FindAll())
             {
-                await GetSimilarFromCollection(collection.Name, 50);
+                await GetSimilarFromCollectionAsync(collection.Name, 50);
             }
         });
     }
@@ -434,46 +435,36 @@ public class RecommendationEngine
     /// <summary>
     /// View each saved artist.
     /// </summary>
-    public void ViewSaved()
+    public List<Artist> ViewSaved()
     {
         var saved = _db.GetCollection<Artist>("saved");
+        var results = new List<Artist>();
 
         // (temporary) view Name, Mbid and Recommendations of every saved artist
         foreach (var i in saved.FindAll())
         {
-            Console.WriteLine($"{i.Name} - {i.Mbid} - {i.Recommendations}");
+            results.Add(i);
         }
 
-        // will be: RETURN List<Artist>.
+        return results;
     }
 
     /// <summary>
     /// View each collection.
     /// </summary>
-    public void ViewCollections()
+    public List<Collection> ViewCollections()
     {
         // yo dawg i heard you like collections soo i got a "collections" collection of Collection for your "collections"
         ILiteCollection<Collection> collections = _db.GetCollection<Collection>("collections");
+        var results = new List<Collection>();
 
         // (temporary) view Name, Artists and Recommendations of every collection
         foreach (var i in collections.FindAll())
         {
-            Console.Write(i.Name + "\n");
-            foreach (var j in i.Artists)
-            {
-                Console.Write($"{j.Name}, ");
-            }
-
-            Console.Write("\n");
-            foreach (var k in i.Recommendations)
-            {
-                Console.Write(k.Name + ", ");
-            }
-
-            Console.WriteLine("\n\n");
+            results.Add(i);
         }
 
-        // will be: RETURN List<Collection>.
+        return results;
     }
 
     /// <summary>
@@ -538,7 +529,7 @@ public class RecommendationEngine
                         continue;
                     }
 
-                    var artistToSave = new Artist(artistName, "abcd_mbid");
+                    var artistToSave = new Artist(artistName, "abcd_mbid", string.Empty);
                     await SaveAsync(artistToSave);
                     ViewSaved();
                     break;
@@ -623,7 +614,7 @@ public class RecommendationEngine
                         continue;
                     }
 
-                    var artistInstance = new Artist(artistName, "abcd_mbid");
+                    var artistInstance = new Artist(artistName, "abcd_mbid", string.Empty);
 
                     await AddToCollectionAsync(collectionName, artistInstance);
                     ViewCollections();
@@ -660,7 +651,7 @@ public class RecommendationEngine
                         continue;
                     }
 
-                    var artistInput = new Artist(artistName, "abcd_mbid");
+                    var artistInput = new Artist(artistName, "abcd_mbid", string.Empty);
 
                     artistInput = await GetSimilarFromArtistAsync(artistInput);
                     foreach (var rec in artistInput.Recommendations)

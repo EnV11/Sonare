@@ -1,0 +1,219 @@
+@page "/onboarding"
+@using System.Diagnostics
+@using System.Text.Json
+@using Microsoft.AspNetCore.Components.Forms
+@using System.Globalization
+@using System.Runtime.InteropServices
+@using Microsoft.JSInterop
+@inject LocalizationService Loc
+@implements IDisposable
+@inject NavigationManager Navigation
+@inject IJSRuntime JSRuntime
+
+<div class="min-h-screen flex flex-col items-center justify-between p-6">
+    <div class="grow h-0"></div>
+    <h1 class="text-4xl text-center font-semibold font-display text-white tracking-wide whitespace-nowrap my-4 focus:outline-none">@Loc.L("setup_title")</h1>
+    <div class="grow-4 h-0"></div>
+
+    <EditForm Model="onboardingModel" OnValidSubmit="Handler" FormName="MinimisePreference" class="text-white w-fit min-w-[20rem] max-w-[38rem] p-10 pb-8 bg-gray-800 border-gray-700 border rounded-lg shadow-md shrink-0 z-10 flex flex-col h-85 overflow-hidden">
+    
+        <div class="w-[calc(100%+5rem)] bg-none h-1.25 shrink-0 -mx-10 -mt-10 -translate-y-px rounded-full mb-9">
+            <div class="bg-sky-500 h-full transition-all duration-300 rounded-full" style="width: @($"{((currentStep * 100) / 3)}%")"></div>
+        </div>
+            
+        <div class="flex-1 relative overflow-hidden w-full">
+            <div class="grid grid-cols-3 h-full transition-transform duration-300 ease-in-out w-[300%]" style="transform: translateX(-@((currentStep - 1) * 33.333)%);">
+                    
+                <!-- Step 1 -->
+                <div class="w-full h-full p-6 overflow-y-auto flex flex-col" inert="@(currentStep != 1)">
+                    <label class="block text-sm font-medium text-slate-300 mb-3 w-full shrink-0">@Loc.L("step1_title")</label>
+                    <InputRadioGroup @bind-Value="onboardingModel.Lang" @bind-Value:after="OnLanguageChanged" class="flex flex-col gap-3">
+                        <div class="grid grid-cols-4 grid-rows-2 gap-3">
+                            <label class="flex items-center p-4 rounded-lg bg-gray-900 border border-gray-700 hover:border-gray-500 focus:border-gray-500 cursor-pointer transition-colors group has-checked:border-sky-500 has-checked:bg-blue-950/20">
+                                <InputRadio id="en" Value="@("En")" class="w-0 h-0 focus:outline-none"/>
+                                <span class="text-sm font-medium text-gray-200 group-hover:text-white">English<br><span class="text-slate-400 text-xs">(@Loc.L("english"))</span></span>
+                            </label>
+                            
+                            <label class="flex items-center p-4 rounded-lg bg-gray-900 border border-gray-700 hover:border-gray-500 focus:border-gray-500 cursor-pointer transition-colors group has-checked:border-sky-500 has-checked:bg-blue-950/20">
+                                <InputRadio id="de" Value="@("De")" class="w-0 h-0 focus:outline-none"/>
+                                <span class="text-sm font-medium text-gray-200 group-hover:text-white">Deutsch<br><span class="text-slate-400 text-xs">(@Loc.L("german"))</span></span>
+                            </label>
+                            
+                            <label class="flex items-center p-4 rounded-lg bg-gray-900 border border-gray-700 hover:border-gray-500 focus:border-gray-500 cursor-pointer transition-colors group has-checked:border-sky-500 has-checked:bg-blue-950/20">
+                                <InputRadio id="nl" Value="@("Nl")" class="w-0 h-0 focus:outline-none"/>
+                                <span class="text-sm font-medium text-gray-200 group-hover:text-white">Nederlands<br><span class="text-slate-400 text-xs">(@Loc.L("dutch"))</span></span>
+                            </label>
+                            
+                            <label class="flex items-center p-4 rounded-lg bg-gray-900 border border-gray-700 hover:border-gray-500 focus:border-gray-500 cursor-pointer transition-colors group has-checked:border-sky-500 has-checked:bg-blue-950/20">
+                                <InputRadio id="ru" Value="@("Ru")" class="w-0 h-0 focus:outline-none"/>
+                                <span class="text-sm font-medium text-gray-200 group-hover:text-white">Русский<br><span class="text-slate-400 text-xs">(@Loc.L("russian"))</span></span>
+                            </label>
+                            
+                            <label class="flex items-center p-4 rounded-lg bg-gray-900 border border-gray-700 hover:border-gray-500 focus:border-gray-500 cursor-pointer transition-colors group has-checked:border-sky-500 has-checked:bg-blue-950/20">
+                                <InputRadio id="es" Value="@("Es")" class="w-0 h-0 focus:outline-none"/>
+                                <span class="text-sm font-medium text-gray-200 group-hover:text-white">Español<br><span class="text-slate-400 text-xs">(@Loc.L("spanish"))</span></span>
+                            </label>
+                            
+                            <label class="flex items-center p-4 rounded-lg bg-gray-900 border border-gray-700 hover:border-gray-500 focus:border-gray-500 cursor-pointer transition-colors group has-checked:border-sky-500 has-checked:bg-blue-950/20">
+                                <InputRadio id="fr" Value="@("Fr")" class="w-0 h-0 focus:outline-none"/>
+                                <span class="text-sm font-medium text-gray-200 group-hover:text-white">Français<br><span class="text-slate-400 text-xs">(@Loc.L("french"))</span></span>
+                            </label>
+                            
+                            <label class="flex items-center p-4 rounded-lg bg-gray-900 border border-gray-700 hover:border-gray-500 focus:border-gray-500 cursor-pointer transition-colors group has-checked:border-sky-500 has-checked:bg-blue-950/20">
+                                <InputRadio id="af" Value="@("Af")" class="w-0 h-0 focus:outline-none"/>
+                                <span class="text-sm font-medium text-gray-200 group-hover:text-white">Afrikaans<br><span class="text-slate-400 text-xs">(@Loc.L("afrikaans"))</span></span>
+                            </label>
+                            
+                            <label class="flex items-center p-4 rounded-lg bg-gray-900 border border-gray-700 hover:border-gray-500 focus:border-gray-500 cursor-pointer transition-colors group has-checked:border-sky-500 has-checked:bg-blue-950/20">
+                                <InputRadio id="zh" Value="@("Zh")" class="w-0 h-0 focus:outline-none"/>
+                                <span class="text-sm font-medium text-gray-200 group-hover:text-white">中文<br><span class="text-slate-400 text-xs">(@Loc.L("chinese"))</span></span>
+                            </label>
+                        </div>
+                    </InputRadioGroup>
+                </div>
+                    
+                <!-- Step 2 -->
+                <div class="w-full h-full p-6 overflow-y-auto flex flex-col" inert="@(currentStep != 2)">
+                    <label class="block text-sm font-medium text-slate-300 mb-3 w-full shrink-0">@Loc.L("step2_title")</label>
+                    <label class="flex items-center gap-3 p-4 rounded-lg bg-gray-900 border border-gray-700 hover:border-gray-500 focus:border-gray-500 cursor-pointer transition-colors group has-checked:border-sky-500 has-checked:bg-blue-950/20">
+                        <InputCheckbox id="reduceMotion" @bind-Value="onboardingModel.ReducedMotion" @bind-Value:after="HandleReducedMotion" class="w-0 h-0 focus:outline-none"/>
+                        <span class="text-sm font-medium text-gray-200 group-hover:text-white">@Loc.L("acc_motion") <span class="text-slate-400 text-xs">@Loc.L("acc_motion_description")</span></span>
+                    </label>
+                    <label class="flex items-center gap-3 p-4 rounded-lg bg-gray-900 border border-gray-700 hover:border-gray-500 focus:border-gray-500 cursor-pointer transition-colors group has-checked:border-sky-500 has-checked:bg-blue-950/20 mt-3 mb-9">
+                        <InputCheckbox id="highContrast" @bind-Value="onboardingModel.HighContrast" class="w-0 h-0 focus:outline-none"/>
+                        <span class="text-sm font-medium text-gray-200 group-hover:text-white">@Loc.L("acc_contrast") <span class="text-slate-400 text-xs">@Loc.L("acc_contrast_desc")</span></span>
+                    </label>
+                </div>
+                    
+                <!-- Step 3 -->
+                <div class="w-full h-full p-6 overflow-y-hidden flex flex-col" inert="@(currentStep != 3)">
+                    <label class="block text-sm font-medium text-slate-300 mb-3 w-full shrink-0">@Loc.L("step3_title")</label>
+                    <InputRadioGroup @bind-Value="onboardingModel.MinimiseMethod" class="flex flex-col gap-3">
+                        <label class="flex items-center gap-3 p-4 rounded-lg bg-gray-900 border border-gray-700 hover:border-gray-500 focus:border-gray-500 cursor-pointer transition-colors group has-checked:border-sky-500 has-checked:bg-blue-950/20">
+                            <InputRadio id="minBar" Value="@("MinBar")" class="w-0 h-0 focus:outline-none"/>
+                            <span class="text-sm font-medium text-gray-200 group-hover:text-white">@Loc.L("min_norm") <span class="text-slate-400 text-xs">@Loc.L("min_norm_recommendation")</span></span>
+                        </label>
+                        <label class="flex items-center gap-3 p-4 rounded-lg bg-gray-900 border border-gray-700 hover:border-gray-500 focus:border-gray-500 cursor-pointer transition-colors group has-checked:border-sky-500 has-checked:bg-blue-950/20 mt-3 mb-9">
+                            <InputRadio id="minTray" Value="@("MinTray")" class="w-0 h-0 focus:outline-none"/>
+                            <span class="text-sm font-medium text-gray-200 group-hover:text-white">@Loc.L("min_tray") <span class="text-slate-400 text-xs">@Loc.L("min_tray_recommendation")</span></span>
+                        </label>
+                    </InputRadioGroup>
+                </div>
+
+            </div>
+        </div>
+
+        <div class="border-t bg-gray-900 border-gray-700 flex flex-row w-[calc(100%+5rem)] -mx-10 -mb-8 rounded-b-lg shrink-0">
+            <button type="button" @onclick="PrevStep" disabled="@(currentStep == 1)" class="cursor-pointer px-4 py-3 text-xs font-medium text-slate-400 hover:text-white hover:bg-slate-700 focus:bg-slate-700 disabled:opacity-0 disabled:cursor-not-allowed rounded-bl-lg flex-1 transition-all duration-200 focus:outline-none border-r border-slate-800">@Loc.L("back")</button>
+            
+            @if (currentStep < 3)
+            {
+                <button type="button" @onclick="NextStep" class="cursor-pointer px-4 py-3 text-xs font-semibold bg-sky-500 text-white focus:bg-sky-300 hover:bg-sky-300 active:bg-blue-700 rounded-br-lg flex-1 transition-all duration-200 focus:outline-none">@Loc.L("next")</button>
+            }
+            else
+            {
+                <button type="submit" class="cursor-pointer px-4 py-3 text-xs font-semibold bg-sky-500 text-white focus:bg-sky-300 hover:bg-sky-300 active:bg-blue-700 rounded-br-lg flex-1 transition-all duration-200 focus:outline-none">@Loc.L("finish")</button>
+            }
+        </div>
+    </EditForm>
+    
+    <div class="grow-5 h-0"></div>
+</div>
+
+@code {
+    private int currentStep = 1;
+    private PrefModel onboardingModel = new PrefModel();
+
+    private void NextStep() => currentStep++;
+    private void PrevStep() => currentStep--;
+
+    public static string getRecommendedMinimisationMode()
+    {
+        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ||
+            RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
+        {
+            return "MinBar";
+        }
+        
+        string[] tilingWmNames = { "i3", "sway", "hyprland", "bspwm", "awesome", "xmonad", "qtile", "niri" };
+        string desktop = Environment.GetEnvironmentVariable("XDG_CURRENT_DESKTOP")?.ToLower() ?? "";
+        string session =  Environment.GetEnvironmentVariable("DESKTOP_SESSION")?.ToLower() ?? "";
+
+        if (tilingWmNames.Any(wm => desktop.Contains(wm) || session.Contains(wm)))
+        {
+            return "MinTray";
+        }
+
+        try
+        {
+            var runningProcesses = Process.GetProcesses()
+                .Select(p => p.ProcessName.ToLower())
+                .ToHashSet();
+
+            if (tilingWmNames.Any(runningProcesses.Contains))
+            {
+                return "MinTray";
+            }
+        }
+        catch (Exception)
+        {
+            return "MinBar";
+        }
+
+        return "MinBar";
+    }
+
+    public static string AutoLang()
+    {
+        return CultureInfo.CurrentCulture.TwoLetterISOLanguageName switch
+        {
+            "en" or "de" or "nl" or "ru" or "es" or "fr" or "af" or "zh" => CultureInfo.CurrentCulture.TextInfo.ToTitleCase(
+                CultureInfo.CurrentCulture.TwoLetterISOLanguageName),
+            _ => "En"
+        };
+    }
+    
+    private void Handler()
+    {
+        var appDataPath = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        var appDir = Path.Combine(appDataPath, "Sonare");
+        var path = Path.Combine(appDir, "config.json");
+
+        File.WriteAllTextAsync(path, JsonSerializer.Serialize(onboardingModel));
+        Navigation.NavigateTo("/");
+    }
+
+    public class PrefModel
+    {
+        public string Lang { get; set; } = AutoLang();
+        public bool ReducedMotion { get; set; }
+        public bool HighContrast { get; set; }
+        public string MinimiseMethod { get; set; } = getRecommendedMinimisationMode();
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        Loc.OnChange += HandleLanguageChange;
+        await Loc.LoadLanguageAsync(AutoLang());
+    }
+
+    private void HandleLanguageChange()
+    {
+        InvokeAsync(StateHasChanged);
+    }
+
+    public void Dispose()
+    {
+        Loc.OnChange -= HandleLanguageChange;
+    }
+
+    private async Task OnLanguageChanged()
+    {
+        await Loc.LoadLanguageAsync(onboardingModel.Lang);
+    }
+
+    private async Task HandleReducedMotion()
+    {
+        await JSRuntime.InvokeVoidAsync("setAppMotion", onboardingModel.ReducedMotion);
+    }
+}

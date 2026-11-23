@@ -1,20 +1,28 @@
 {
-  "setup_title": "Eerste instellingen van Sonāre",
+  "setup_title": "Sonāre se Eerste Opstelling",
   "next": "Volgende",
-  "back": "Vorige",
-  "finish": "Voltooien",
-  "step1_title": "Kies je taal",
+  "back": "Terug",
+  "finish": "Voltooi",
+  
+  "step1_title": "Kies jou taal",
   "english": "Engels",
   "german": "Duits",
   "dutch": "Nederlands",
-  "russian": "Russisch",
+  "russian": "Russies",
   "spanish": "Spaans",
   "french": "Frans",
   "afrikaans": "Afrikaans",
-  "chinese": "Chinees",
-  "step3_title": "Kies het venstergedrag",
-  "min_norm": "Normaal minimaliseren",
-  "min_tray": "Minimaliseren naar de Tray",
-  "min_norm_recommendation": "(Aanbevolen voor Windows, Mac en floating window managers)",
-  "min_tray_recommendation": "(Aanbevolen voor TWMs met een tray-module)"
+  "chinese": "Sjinees",
+
+  "step2_title": "Toeganklikheidsopsies",
+  "acc_motion": "Verminderde bewegingsmodus",
+  "acc_motion_description": "(Deaktiveer alle animasies)",
+  "acc_contrast": "Hoëkontrasmodus",
+  "acc_contrast_desc": "(Vereenvoudig die kleurskema)",
+  
+  "step3_title": "Stel Venstergedrag op",
+  "min_norm": "Minimeer normaalweg",
+  "min_tray": "Minimeer na laai",
+  "min_norm_recommendation": "(Aanbeveel vir Windows, Mac en swewende vensterbestuurders)",
+  "min_tray_recommendation": "(Aanbeveel vir TWMs met 'n laai-module)"
 }

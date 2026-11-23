@@ -22,7 +22,7 @@ public static class DbManager
     }
 
     /// <summary>
-    /// Initialise database if doesnt exist.
+    /// Initialise database if doesnt exist and get object.
     /// </summary>
     /// <returns>Database object.</returns>
     public static ILiteDatabase InitialiseDatabase()

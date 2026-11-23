@@ -7,7 +7,7 @@ namespace Sonare.Core.Models;
 public class GlobalDislike(string name)
 {
     /// <summary>
-    /// Name of dislike.
+    /// Gets or sets name of dislike.
     /// </summary>
     public string Name { get; set; } = name;
 }

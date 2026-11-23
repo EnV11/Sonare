@@ -1,0 +1,52 @@
+@import "tailwindcss";
+
+@font-face {
+    font-family: 'LocalInter';
+    src: url('./fonts/Inter/Inter-VariableFont_opsz,wght.ttf');
+    font-weight: 100 900;
+    font-style: normal;
+    font-stretch: normal;
+}
+
+@font-face {
+    font-family: 'LocalInter';
+    src: url('./fonts/Inter/Inter-Italic-VariableFont_opsz,wght.ttf');
+    font-weight: 100 900;
+    font-style: italic;
+    font-stretch: normal;
+}
+
+@font-face {
+    font-family: 'LocalGeist';
+    src: url('./fonts/Geist/Geist-VariableFont_wght.ttf');
+    font-weight: 100 900;
+    font-style: normal;
+}
+
+@font-face {
+    font-family: 'LocalGeist';
+    src: url('./fonts/Geist/Geist-Italic-VariableFont_wght.ttf');
+    font-weight: 100 900;
+    font-style: italic;
+}
+
+@font-face {
+    font-family: 'LocalNotoSansSC';
+    src: url('./fonts/NotoSansSC/NotoSansSC-VariableFont_wght.ttf');
+    font-weight: 100 900;
+    font-style: normal;
+}
+
+@theme {
+    --font-sans: "LocalInter", "LocalNotoSansSC", ui-sans-serif, system-ui, sans-serif;
+    --font-display: "LocalGeist", "LocalNotoSansSC", ui-sans-serif, system-ui, sans-serif;
+}
+
+.disable-motion *,
+.disable-motion *::before,
+.disable-motion *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+}

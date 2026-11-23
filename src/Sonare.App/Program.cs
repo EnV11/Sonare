@@ -1,24 +1,31 @@
-﻿using Avalonia;
-using System;
+﻿using LiteDB;
+using Microsoft.Extensions.DependencyInjection;
+using Photino.Blazor;
+using Sonare.App;
+using Sonare.Core;
+using Sonare.Core.Models;
 
-namespace Sonare.App;
-
-sealed class Program
+class Program
 {
-    // Initialization code. Don't use any Avalonia, third-party APIs or any
-    // SynchronizationContext-reliant code before AppMain is called: things aren't initialized
-    // yet and stuff might break.
     [STAThread]
-    public static void Main(string[] args) => BuildAvaloniaApp()
-        .StartWithClassicDesktopLifetime(args);
+    static void Main(string[] args)
+    {
+        var builder = PhotinoBlazorAppBuilder.CreateDefault(args);
 
-    // Avalonia configuration, don't remove; also used by visual designer.
-    public static AppBuilder BuildAvaloniaApp()
-        => AppBuilder.Configure<App>()
-            .UsePlatformDetect()
-#if DEBUG
-            .WithDeveloperTools()
-#endif
-            .WithInterFont()
-            .LogToTrace();
+        builder.Services.AddSingleton<ILiteDatabase>(DbManager.InitialiseDatabase());
+        builder.Services.AddSingleton<RecommendationEngine>();
+        builder.Services.AddSingleton<LocalizationService>();
+        builder.Services.AddSingleton<WindowMgmtActions>();
+
+        builder.Services.AddLogging();
+        
+        var app = builder.Build();
+        
+        app.MainWindow
+            .SetTitle("Sonare")
+            .Center();
+
+        app.RootComponents.Add(typeof(App), "#app");
+        app.Run();
+    }
 }
