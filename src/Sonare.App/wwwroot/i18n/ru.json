@@ -1,0 +1,20 @@
+{
+  "setup_title": "Sonāre se Eerste Opstelling",
+  "next": "Volgende",
+  "back": "Terug",
+  "finish": "Voltooi",
+  "step1_title": "Kies jou taal",
+  "english": "Engels",
+  "german": "Duits",
+  "dutch": "Nederlands",
+  "russian": "Russies",
+  "spanish": "Spaans",
+  "french": "Frans",
+  "afrikaans": "Afrikaans",
+  "chinese": "Sjinees",
+  "step3_title": "Stel Venstergedrag op",
+  "min_norm": "Minimeer normaalweg",
+  "min_tray": "Minimeer na laai",
+  "min_norm_recommendation": "(Aanbeveel vir Windows, Mac en swewende vensterbestuurders)",
+  "min_tray_recommendation": "(Aanbeveel vir TWMs met 'n laai-module)"
+}

@@ -1,0 +1,20 @@
+{
+  "setup_title": "Ersteinrichtung von Sonāre",
+  "next": "Weiter",
+  "back": "Zurück",
+  "finish": "Fertig",
+  "step1_title": "Sprache wählen",
+  "english": "Englisch",
+  "german": "Deutsch",
+  "dutch": "Holländisch",
+  "russian": "Russisch",
+  "spanish": "Spanisch",
+  "french": "Französisch",
+  "afrikaans": "Afrikaans",
+  "chinese": "Chinesisch",
+  "step3_title": "Fensterverhalten wählen",
+  "min_norm": "Normal minimieren",
+  "min_tray": "Ins Tray minimieren",
+  "min_norm_recommendation": "(Empfohlen für Windows, Mac, und Floating-Windowmanager)",
+  "min_tray_recommendation": "(Empfohlen für Tiling-Windowmanager mit Tray-Modul)"
+}

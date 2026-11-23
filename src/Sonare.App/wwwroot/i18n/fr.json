@@ -1,0 +1,20 @@
+{
+  "setup_title": "Configuración Inicial de Sonāre",
+  "next": "Siguiente",
+  "back": "Volver",
+  "finish": "Finalizar",
+  "step1_title": "Elige tu idioma",
+  "english": "Inglés",
+  "german": "Alemán",
+  "dutch": "Holandés",
+  "russian": "Ruso",
+  "spanish": "Español",
+  "french": "Francés",
+  "afrikaans": "Afrikáans",
+  "chinese": "Chino",
+  "step3_title": "Elige el comportamiento de las ventanas",
+  "min_norm": "Minimizar Normalmente",
+  "min_tray": "Minimise a la bandeja",
+  "min_norm_recommendation": "(Recomendado para Windows, Mac y gestores flotantes)",
+  "min_tray_recommendation": "(Recomendado para TWMs con módulo de bandeja)"
+}

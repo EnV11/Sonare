@@ -1,0 +1,20 @@
+{
+  "setup_title": "Eerste instellingen van Sonāre",
+  "next": "Volgende",
+  "back": "Vorige",
+  "finish": "Voltooien",
+  "step1_title": "Kies je taal",
+  "english": "Engels",
+  "german": "Duits",
+  "dutch": "Nederlands",
+  "russian": "Russisch",
+  "spanish": "Spaans",
+  "french": "Frans",
+  "afrikaans": "Afrikaans",
+  "chinese": "Chinees",
+  "step3_title": "Kies het venstergedrag",
+  "min_norm": "Normaal minimaliseren",
+  "min_tray": "Minimaliseren naar de Tray",
+  "min_norm_recommendation": "(Aanbevolen voor Windows, Mac en floating window managers)",
+  "min_tray_recommendation": "(Aanbevolen voor TWMs met een tray-module)"
+}

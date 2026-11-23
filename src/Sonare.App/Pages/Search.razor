@@ -1,0 +1,366 @@
+@page "/"
+@using System.Text.Json.Nodes
+@using Microsoft.AspNetCore.Components.Forms
+@using Microsoft.JSInterop
+@using Sonare.Core
+@using Sonare.Core.Models
+@inject NavigationManager Navigation
+@inject LocalizationService Loc
+@inject WindowMgmtActions Window
+@inject IJSRuntime JSRuntime
+@inject RecommendationEngine Rec
+
+<div class="h-screen overflow-hidden flex flex-col items-center justify-between">
+    
+    @if (showCreateModal)
+    {
+        <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-4"
+             @onclick="CloseCreateModal">
+            <div class="w-full max-w-md bg-neutral-900 border border-neutral-800 rounded-2xl p-8 text-white shadow-2xl"
+                 @onclick:stopPropagation="true">
+            
+                <h2 class="text-xl font-semibold font-display text-center tracking-tight mb-8">
+                    @(colRenaming is not null ? "Rename" : "Name") the collection
+                </h2>
+
+                <div class="mb-8">
+                    <input type="text"
+                           @bind="newCollectionName"
+                           @bind:event="oninput"
+                           @onkeydown="HandleCreateKeyDown"
+                           @ref="_nameInputRef"
+                           placeholder="@(colRenaming is not null ? colRenaming.Name : "New collection")"
+                           maxlength="80"
+                           class="w-full bg-transparent text-center text-lg font-medium text-white placeholder-neutral-500 border-b border-neutral-600 focus:border-sky-500 pb-2.5 focus:outline-none transition-colors" />
+                    
+                    @if (IsDuplicateName)
+                    {
+                        <p class="mt-2 text-xs text-red-400 text-center">
+                            A collection with that name already exists.
+                        </p>
+                    }
+                </div>
+
+                <div class="flex items-center justify-center gap-4">
+                    <button type="button"
+                            @onclick="CloseCreateModal"
+                            class="px-6 py-2.5 rounded-full border border-neutral-700 text-sm font-medium text-neutral-200 hover:border-neutral-500 hover:text-white transition-colors cursor-pointer">
+                        Cancel
+                    </button>
+                    <button type="button"
+                            @onclick="CreateCollection"
+                            disabled="@(string.IsNullOrWhiteSpace(newCollectionName) || IsDuplicateName)"
+                            class="px-7 py-2.5 rounded-full bg-sky-500 hover:bg-sky-400 disabled:opacity-40 disabled:pointer-events-none text-sm font-semibold text-white transition-colors cursor-pointer">
+                        @(colRenaming is not null ? "Rename" : "Create")
+                    </button>
+                </div>
+
+            </div>
+        </div>
+    }
+    
+    <div class="w-full bg-gray-800 border-b border-gray-700 h-12 text-white text-md font-semibold grid grid-cols-3 gap-5 sticky top-0 z-20" inert="@(showCreateModal)">
+        <div class="w-full h-full flex flex-col justify-center content-center items-start">
+            LOGO
+        </div>
+
+        <EditForm Model="dummyModel" class="w-full flex justify-center">
+            <InputRadioGroup @bind-Value="pageNumber">
+                <div class="flex items-center justify-center gap-8">
+                    <label class="relative inline-block px-4 py-3 cursor-pointer text-white group has-focus-visible: has-focus-visible:border-sky-500 has-checked:text-sky-500 after:content-[''] after:absolute after:bottom-0 after:left-0 after:right-0 after:h-0.5 after:bg-sky-500 after:scale-x-0 after:origin-center after:transition-transform after:duration-300 after:ease-out has-checked:after:scale-x-125">
+                        <InputRadio id="home" Value="@(1)" class="w-0 h-0 focus:outline-none sr-only"/>
+                        <span class="font-medium">Home</span>
+                    </label>
+                    <label class="relative inline-block px-4 py-3 cursor-pointer focus:border focus:border-sky-500 text-white group has-focus-visible:border has-focus-visible:border-sky-500 has-checked:text-sky-500 after:content-[''] after:absolute after:bottom-0 after:left-0 after:right-0 after:h-0.5 after:bg-sky-500 after:scale-x-0 after:origin-center after:transition-transform after:duration-300 after:ease-out has-checked:after:scale-x-125">
+                        <InputRadio id="collections" Value="@(2)" class="w-0 h-0 focus:outline-none sr-only"/>
+                        <span class="font-medium">Collections</span>
+                    </label>
+                </div>
+            </InputRadioGroup>
+        </EditForm>
+
+        <div class="w-full h-full flex flex-col justify-center content-center items-end">
+            <div class="grid grid-cols-3 gap-x-2 mr-4">
+                <button class="flex w-5 h-5 justify-center items-center bg-gray-900 hover:bg-slate-700 rounded-full text-xs text-gray-200 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"><i class="fa fa-window-minimize" aria-hidden="true"></i></button>
+                <button onclick="@(() => Window.Maximise())" class="flex w-5 h-5 justify-center items-center bg-gray-900 hover:bg-slate-700 rounded-full text-xs text-gray-200 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"><i class="fa fa-window-maximize" aria-hidden="true"></i></button>
+                <button onclick="@(() => Window.Close())" class="flex w-5 h-5 justify-center items-center bg-gray-900 hover:bg-slate-700 rounded-full text-xs text-gray-200 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"><i class="fa fa-times" aria-hidden="true"></i></button>
+            </div>
+        </div>
+    </div>
+
+    <div class="flex-1 relative overflow-hidden w-full min-h-0" inert="@(showCreateModal)">
+        <div class="grid grid-cols-2 h-full transition-transform duration-300 ease-in-out w-[200%] overflow-hidden" style="transform: translateX(-@((pageNumber - 1) * 50)%);">
+
+            <!-- Step 1 -->
+            <div class="w-full h-full p-6 flex flex-col min-h-0" inert="@(pageNumber != 1)">
+                <div class="w-full h-10 text-gray-800 relative max-w-xl mx-auto mb-8">
+                    <span class="absolute inset-y-0 left-0 flex items-center pl-3 pointer-events-none">
+                        <i class="fa fa-search fa-lg aria-hidden:true"></i>
+                    </span>
+                    <input type="text"
+                           placeholder="Search artists..."
+                           class="bg-white w-full pl-11.5 pr-4 py-2.5 rounded-sm placeholder-neutral-800 focus:outline-none focus:ring-2 focus:ring-sky-500 transition"/>
+                </div>
+                <section class="flex-1 overflow-y-auto min-h-0">
+                    <h1 class="text-2xl font-semibold font-display text-white tracking-tight whitespace-nowrap my-4 focus:outline-none">Saved Artists</h1>
+
+                    @if (savedArtists.Any())
+                    {
+                        <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 xl:grid-cols-6 gap-5">
+                            @foreach (var artist in savedArtists)
+                            {
+                                <div class="group relative bg-neutral-900 border border-neutral-800 rounded-xl p-4 hover:border-neutral-700 transition-all cursor-pointer shadow-sm hover:shadow-lg">
+                                    <button @onclick:stopPropagation="true" @onclick="() => UnsaveUpdate(artist.Name)"
+                                            class="absolute bottom-3 right-3 z-10 text-white hover:text-red-400">
+                                        <i class="fa fa-bookmark fa-lg" aria-hidden="true"></i>
+                                    </button>
+                                    <div class="aspect-square bg-neutral-800 rounded-lg mb-3 flex items-center justify-center overflow-hidden">
+                                        @if (!string.IsNullOrWhiteSpace(artist.Image))
+                                        {
+                                            <img src="@artist.Image" alt="@artist.Name" class="w-full h-full object-cover"/>
+                                        }
+                                    </div>
+                                    <h1 class="text-lg font-semibold font-display text-white tracking-tight truncate leading-tight my-4 focus:outline-none">@artist.Name</h1>
+                                </div>
+                            }
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="flex flex-col items-center justify-center text-center bg-neutral-900/40 border border-neutral-800 border-dashed rounded-3xl p-16 py-20">
+                            <h3 class="text-lg font-medium text-neutral-200 mb-2">No saved artists yet!</h3>
+                            <p class="text-sm text-neutral-500 max-w-xs mb-6">
+                                Start searching to save artists.
+                            </p>
+                        </div>
+                    }
+                </section>
+            </div>
+
+            <!-- Step 2 -->
+            <div class="w-full h-full p-6 flex flex-col text-white min-h-0" inert="@(pageNumber != 2)">
+                <div class="flex items-center justify-between mb-6 shrink-0 max-w-7xl mx-auto w-full">
+                    <h1 class="text-2xl font-semibold font-display tracking-tight">Collections</h1>
+
+                    <button class="px-4 py-2 bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 rounded-xl text-sm font-medium flex items-center gap-2 transition-colors cursor-pointer" @onclick="OpenCreateModal">
+                        <span>New</span>
+                        <i class="fa fa-plus text-xs" aria-hidden="true"></i>
+                    </button>
+                </div>
+
+                <section class="flex-1 overflow-y-auto pb-12">
+                    <div class="max-w-7xl mx-auto w-full">
+                        @if (collectionList.Any())
+                        {
+                            <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-5">
+                                @foreach (var col in collectionList)
+                                {
+                                    <div class="group relative bg-neutral-900 border border-neutral-800 rounded-xl p-5 hover:border-neutral-700 transition-all flex flex-col justify-between h-56 shadow-sm cursor-pointer">
+                                        <div>
+                                            <h2 class="text-lg font-semibold text-white tracking-tight truncate mb-2">@col.Name</h2>
+
+                                            <div class="space-y-1 mt-3">
+                                                @foreach (var artist in col.Artists.Take(4))
+                                                {
+                                                    <p class="text-xs text-neutral-400 truncate">@artist.Name</p>
+                                                }
+                                                @if (col.Artists.Count > 4)
+                                                {
+                                                    <p class="text-xs text-neutral-500 italic">...</p>
+                                                }
+                                            </div>
+                                        </div>
+
+                                        <div class="flex justify-end relative">
+                                            <button @onclick="() => ToggleMenu(col.Name)" @onclick:stopPropagation="true"
+                                                    class="text-white p-1 rounded-lg transition-colors">
+                                                <i class="fa fa-ellipsis-v fa-lg" aria-hidden="true"></i>
+                                            </button>
+
+                                            @if (activeMenuCollectionName == col.Name)
+                                            {
+                                                <div class="absolute bottom-8 right-0 bg-neutral-950 border border-neutral-700 rounded-lg p-1.5 flex items-center gap-1 shadow-xl z-20">
+                                                    <button @onclick="() => RenameCollection(col)" @onclick:stopPropagation="true"
+                                                            class="p-2 text-neutral-300 hover:text-sky-400 rounded transition-colors cursor-pointer" title="Rename">
+                                                        <i class="fa fa-pencil text-xs" aria-hidden="true"></i>
+                                                    </button>
+                                                    <button @onclick="() => DeleteCollection(col)" @onclick:stopPropagation="true"
+                                                            class="p-2 text-neutral-300 hover:text-red-400 rounded transition-colors cursor-pointer" title="Delete">
+                                                        <i class="fa fa-trash text-xs" aria-hidden="true"></i>
+                                                    </button>
+                                                </div>
+                                            }
+                                        </div>
+                                    </div>
+                                }
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="flex flex-col items-center justify-center text-center bg-neutral-900/40 border border-neutral-800 border-dashed rounded-3xl p-16 py-20">
+                                <h3 class="text-lg font-medium text-neutral-200 mb-2">No collections yet!</h3>
+                                <p class="text-sm text-neutral-500 max-w-xs mb-6">
+                                    Create your first collection to organise recommendations.
+                                </p>
+                            </div>
+                        }
+                    </div>
+                </section>
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    private List<Artist> savedArtists { get; set; } = new();
+    private List<Collection> collectionList { get; set; } = new();
+    private string? activeMenuCollectionName;
+    private Collection? colRenaming;
+    private ElementReference _nameInputRef;
+
+    private void ToggleMenu(string collectionName)
+    {
+        activeMenuCollectionName = activeMenuCollectionName == collectionName ? null : collectionName;
+    }
+
+    private void RenameCollection(Collection col)
+    {
+        colRenaming = col;
+        showCreateModal = true;
+        _shouldFocusModalInput = true;
+        activeMenuCollectionName = null;
+    }
+
+    private async Task DeleteCollection(Collection col)
+    {
+        await Rec.DeleteCollectionAsync(col.Name);
+        collectionList.Remove(col);
+        activeMenuCollectionName = null;
+    }
+    
+    private bool _shouldFocusModalInput;
+    private bool showCreateModal;
+    private string newCollectionName = string.Empty;
+    private bool IsDuplicateName
+    {
+        get
+        {
+            if (string.IsNullOrWhiteSpace(newCollectionName))
+                return false;
+
+            var candidate = newCollectionName.Trim();
+
+            if (colRenaming is not null &&
+                string.Equals(colRenaming.Name.Trim(), candidate, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            return collectionList.Any(c =>
+                !ReferenceEquals(c, colRenaming) &&
+                string.Equals(c.Name.Trim(), candidate, StringComparison.OrdinalIgnoreCase));
+        }
+    }
+
+    private async Task OpenCreateModal()
+    {
+        newCollectionName = string.Empty;
+        showCreateModal = true;
+        _shouldFocusModalInput = true;
+    }
+
+    private void CloseCreateModal()
+    {
+        colRenaming = null;
+        showCreateModal = false;
+        newCollectionName = string.Empty;
+        _nameInputRef = default;
+        _shouldFocusModalInput = false;
+    }
+    
+    private async Task HandleCreateKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter" && !string.IsNullOrWhiteSpace(newCollectionName) && !IsDuplicateName)
+        {
+            await CreateCollection();
+        }
+        else if (e.Key == "Escape")
+        {
+            CloseCreateModal();
+        }
+    }
+
+    private async Task CreateCollection()
+    {
+        if (colRenaming is not null)
+        {
+            await Rec.RenameCollectionAsync(colRenaming.Name, newCollectionName.Trim());
+            colRenaming.Name = newCollectionName.Trim();
+            CloseCreateModal();
+            return;
+        }
+        
+        var trimmed = newCollectionName.Trim();
+        if (string.IsNullOrWhiteSpace(trimmed) || IsDuplicateName) return;
+
+        var created = new Collection(trimmed);
+        collectionList.Add(created);
+
+        await Rec.CreateCollectionAsync(trimmed);
+        CloseCreateModal();
+    }
+    
+    private bool _applyReducedMotionOnBoot;
+    private int pageNumber = 1;
+    private object dummyModel = new();
+    
+    protected override async Task OnInitializedAsync()
+    {
+        savedArtists = Rec.ViewSaved();
+        collectionList = Rec.ViewCollections();
+        
+        var appDataPath = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        var appDir = Path.Combine(appDataPath, "Sonare");
+        var path = Path.Combine(appDir, "config.json");
+        var shouldRedirect = !Path.Exists(path);
+        
+        if (shouldRedirect)
+        {
+            Navigation.NavigateTo("/onboarding");
+        }
+        else
+        {
+            var jsonText = File.ReadAllText(path);
+            var rootNode = JsonNode.Parse(jsonText);
+            
+            await Loc.LoadLanguageAsync(rootNode!["Lang"]!.ToString());
+            _applyReducedMotionOnBoot = rootNode["ReducedMotion"]!.GetValue<bool>();
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && _applyReducedMotionOnBoot)
+        {
+            await JSRuntime.InvokeVoidAsync("setAppMotion", true);
+        }
+        
+        if (_shouldFocusModalInput && showCreateModal)
+        {
+            _shouldFocusModalInput = false;
+            await InvokeAsync(StateHasChanged);
+            await _nameInputRef.FocusAsync();
+        }
+    }
+
+    private async Task UnsaveUpdate(string name)
+    {
+        await Rec.UnsaveAsync(name);
+        
+        var artistToRemove = savedArtists.FirstOrDefault(a => a.Name == name);
+        if (artistToRemove is not null)
+        {
+            savedArtists.Remove(artistToRemove);
+        }
+    }
+}

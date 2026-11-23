@@ -1,0 +1,20 @@
+{
+  "setup_title": "Sonāre Initial Setup",
+  "next": "Next",
+  "back": "Back",
+  "finish": "Finish",
+  "step1_title": "Choose your language",
+  "english": "English",
+  "german": "German",
+  "dutch": "Dutch",
+  "russian": "Russian",
+  "spanish": "Spanish",
+  "french": "French",
+  "afrikaans": "Afrikaans",
+  "chinese": "Chinese",
+  "step3_title": "Choose your default window behaviour",
+  "min_norm": "Minimise Normally",
+  "min_tray": "Minimise to Tray",
+  "min_norm_recommendation": "(Recommended for Windows, Mac & floating WMs)",
+  "min_tray_recommendation": "(Recommended for tiling WMs with a tray module)"
+}
