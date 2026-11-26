@@ -16,6 +16,8 @@ class Program
         builder.Services.AddSingleton<RecommendationEngine>();
         builder.Services.AddSingleton<LocalizationService>();
         builder.Services.AddSingleton<WindowMgmtActions>();
+        builder.Services.AddSingleton<ArtistNavState>();
+        builder.Services.AddSingleton<SearchResultsCache>();
 
         builder.Services.AddLogging();
         

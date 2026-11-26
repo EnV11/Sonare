@@ -9,6 +9,7 @@
 @inject WindowMgmtActions Window
 @inject IJSRuntime JSRuntime
 @inject RecommendationEngine Rec
+@inject ArtistNavState ArtistState
 
 <div class="h-screen overflow-hidden flex flex-col items-center justify-between">
     
@@ -112,7 +113,8 @@
                         <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 xl:grid-cols-6 gap-5">
                             @foreach (var artist in savedArtists)
                             {
-                                <div class="group relative bg-neutral-900 border border-neutral-800 rounded-xl p-4 hover:border-neutral-700 transition-all cursor-pointer shadow-sm hover:shadow-lg">
+                                <div class="group relative bg-neutral-900 border border-neutral-800 rounded-xl p-4 hover:border-neutral-700 transition-all cursor-pointer shadow-sm hover:shadow-lg"
+                                        @onclick="() => ArtistClicked(artist)">
                                     <button @onclick:stopPropagation="true" @onclick="() => UnsaveUpdate(artist.Name)"
                                             class="absolute bottom-3 right-3 z-10 transition-colors cursor-pointer text-sky-400 hover:text-red-400 focus:outline-none focus:text-red-400"
                                             title="Unsave">
@@ -234,6 +236,12 @@
         activeMenuCollectionName = activeMenuCollectionName == collectionName ? null : collectionName;
     }
 
+    private void ArtistClicked(Artist artist)
+    {
+        ArtistState.OpenRoot(artist, $"/?page={pageNumber}");
+        Navigation.NavigateTo("/artist");
+    }
+
     private void RenameCollection(Collection col)
     {
         colRenaming = col;
@@ -324,6 +332,17 @@
     private bool _applyReducedMotionOnBoot;
     private int pageNumber = 1;
     private object dummyModel = new();
+    
+    [SupplyParameterFromQuery(Name = "page")]
+    public int? PageParam { get; set; }
+
+    protected override void OnParametersSet()
+    {
+        if (PageParam is 1 or 2)
+        {
+            pageNumber = PageParam.Value;
+        }
+    }
     
     protected override async Task OnInitializedAsync()
     {

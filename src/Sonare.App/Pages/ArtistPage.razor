@@ -1,0 +1,289 @@
+@page "/artist"
+@using Sonare.Core
+@using Sonare.Core.Models
+@inject NavigationManager Navigation
+@inject WindowMgmtActions Window
+@inject RecommendationEngine Rec
+@inject ArtistNavState ArtistState
+
+<style>
+    @@keyframes artistFadeIn {
+        from {
+            opacity: 0;
+        }
+        to {
+            opacity: 1;
+        }
+    }
+
+    .artist-fade-in {
+        animation: artistFadeIn 180ms ease-out both;
+    }
+</style>
+
+<div class="h-screen overflow-hidden flex flex-col text-white artist-fade-in">
+    <div class="titlebar-drag w-full bg-gray-800 border-b border-gray-700 h-12 text-white text-md font-semibold grid grid-cols-3 gap-5 sticky top-0 z-20 shrink-0">
+    <div class="w-full h-full flex flex-col justify-center content-center items-start pl-4">
+        <button type="button"
+                @onclick="GoBack"
+                aria-label="Back"
+                class="w-8 h-8 flex items-center justify-center rounded-lg text-neutral-200 hover:bg-gray-700 hover:text-white disabled:opacity-40 disabled:pointer-events-none transition-colors cursor-pointer focus:outline-none focus:ring-2 focus:ring-sky-500">
+            <i class="fa fa-chevron-left" aria-hidden="true"></i>
+        </button>
+    </div>
+
+    <div class="w-full h-full flex items-center justify-center gap-8">
+        <button type="button"
+                @onclick="@(() => Navigation.NavigateTo("/"))"
+                class="px-4 py-3 cursor-pointer text-white hover:text-sky-400 font-medium transition-colors">
+            Home
+        </button>
+        <button type="button"
+                @onclick="@(() => Navigation.NavigateTo("/?page=2"))"
+                class="px-4 py-3 cursor-pointer text-white hover:text-sky-400 font-medium transition-colors">
+            Collections
+        </button>
+    </div>
+
+    <div class="w-full h-full flex flex-col justify-center content-center items-end">
+        <div class="grid grid-cols-3 gap-x-2 mr-4">
+            <button type="button"
+                    @onclick="@(() => Window.Minimise())"
+                    class="flex w-5 h-5 justify-center items-center bg-gray-900 hover:bg-slate-700 rounded-full text-xs text-gray-200 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500">
+                <i class="fa fa-window-minimize" aria-hidden="true"></i>
+            </button>
+            <button type="button"
+                    @onclick="@(() => Window.Maximise())"
+                    class="flex w-5 h-5 justify-center items-center bg-gray-900 hover:bg-slate-700 rounded-full text-xs text-gray-200 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500">
+                <i class="fa fa-window-maximize" aria-hidden="true"></i>
+            </button>
+            <button type="button"
+                    @onclick="@(() => Window.Close())"
+                    class="flex w-5 h-5 justify-center items-center bg-gray-900 hover:bg-slate-700 rounded-full text-xs text-gray-200 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500">
+                <i class="fa fa-times" aria-hidden="true"></i>
+            </button>
+        </div>
+    </div>
+</div>
+
+    <section class="flex-1 overflow-y-auto min-h-0 p-6 pb-12">
+        <div class="max-w-7xl mx-auto w-full space-y-6">
+            @if (isLoadingArtist)
+            {
+                <div class="text-sm text-neutral-400 py-12 text-center">
+                    Loading artist...
+                </div>
+            }
+            else if (DisplayArtist is not null)
+            {
+                var isSaved = savedArtistNames.Contains(DisplayArtist.Name);
+
+                <section class="bg-neutral-900 border border-neutral-800 rounded-2xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-6 shadow-sm">
+                    <div class="flex items-center gap-5 min-w-0">
+                        <div class="w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-neutral-800 border border-neutral-700 overflow-hidden shrink-0 flex items-center justify-center">
+                            <img src="@DisplayArtist.Image" alt="@DisplayArtist.Name" class="w-full h-full object-cover"/>
+                        </div>
+
+                        <div class="min-w-0">
+                            <h1 class="text-2xl sm:text-3xl font-bold font-display text-white tracking-tight truncate focus:outline-none">
+                                @DisplayArtist.Name
+                            </h1>
+
+                            <div class="flex items-center gap-4 mt-3">
+                                <button type="button"
+                                        @onclick="() => ToggleSave(DisplayArtist)"
+                                        class="transition-colors cursor-pointer @(isSaved ? "text-sky-400 hover:text-red-400" : "text-neutral-400 hover:text-white")"
+                                        title="@(isSaved ? "Unsave" : "Save artist")">
+                                    <i class="fa @(isSaved ? "fa-bookmark" : "fa-bookmark-o") fa-lg" aria-hidden="true"></i>
+                                </button>
+
+                                <button type="button"
+                                        @onclick="ToggleDislike"
+                                        class="transition-colors cursor-pointer @(isDisliked ? "text-red-400" : "text-neutral-400 hover:text-white")"
+                                        title="Dislike artist">
+                                    <i class="fa @(isDisliked ? "fa-thumbs-down" : "fa-thumbs-o-down") fa-lg" aria-hidden="true"></i>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="shrink-0">
+                        <button type="button"
+                                @onclick="AddToCollections"
+                                class="inline-flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 text-sm font-medium text-white transition-colors cursor-pointer">
+                            <span>Add to Collections</span>
+                            <i class="fa fa-plus" aria-hidden="true"></i>
+                        </button>
+                    </div>
+                </section>
+
+                <section class="bg-neutral-900/70 border border-neutral-800 rounded-2xl p-6">
+                    <div class="flex items-center justify-between border-b border-neutral-800 pb-3 mb-5">
+                        <h2 class="text-lg font-semibold font-display text-white">
+                            Similar Artists
+                        </h2>
+                    </div>
+
+                    @if (DisplayArtist.Recommendations is { Count: > 0 })
+                    {
+                        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                            @foreach (var rec in DisplayArtist.Recommendations)
+                            {
+                                var recSaved = savedArtistNames.Contains(rec.Name);
+
+                                <div @onclick="() => OpenRecommendationAsync(rec)"
+                                     class="group relative bg-neutral-900 border border-neutral-800 hover:border-neutral-700 rounded-xl p-3.5 flex items-center gap-4 transition-all cursor-pointer">
+                                    <div class="w-16 h-16 rounded-lg bg-neutral-800 overflow-hidden shrink-0 flex items-center justify-center">
+                                        <img src="@rec.Image" alt="@rec.Name" class="w-full h-full object-cover"/>
+                                    </div>
+
+                                    <div class="min-w-0 flex-1 pr-6">
+                                        <h3 class="text-base font-semibold text-white truncate group-hover:text-sky-400 transition-colors">
+                                            @rec.Name
+                                        </h3>
+                                        <p class="text-xs text-neutral-400 mt-1">
+                                            Rating: <span class="text-neutral-200 font-medium">@FormatScore(rec.Score)</span>
+                                        </p>
+                                    </div>
+
+                                    <button type="button"
+                                            @onclick:stopPropagation="true"
+                                            @onclick="() => ToggleSaveRecommendation(rec)"
+                                            class="absolute bottom-3.5 right-3.5 transition-colors cursor-pointer @(recSaved ? "text-sky-400 hover:text-red-400" : "text-neutral-400 hover:text-white")"
+                                            title="@(recSaved ? "Unsave" : "Save artist")">
+                                        <i class="fa @(recSaved ? "fa-bookmark" : "fa-bookmark-o")" aria-hidden="true"></i>
+                                    </button>
+                                </div>
+                            }
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="text-center py-10 text-sm text-neutral-400">
+                            No similar artists found.
+                        </div>
+                    }
+                </section>
+            }
+            else
+            {
+                <div class="bg-neutral-900 border border-neutral-800 rounded-2xl p-12 text-center">
+                    <p class="text-neutral-300 font-medium">No artist selected.</p>
+                    <button type="button"
+                            @onclick="GoBack"
+                            class="mt-4 px-4 py-2 rounded-lg bg-sky-500 hover:bg-sky-400 text-neutral-950 text-sm font-semibold transition-colors cursor-pointer">
+                        Go Back
+                    </button>
+                </div>
+            }
+        </div>
+    </section>
+</div>
+
+@code {
+    public Artist? DisplayArtist { get; set; }
+    public string? ReturnUrl { get; set; }
+
+    private HashSet<string> savedArtistNames = new(StringComparer.OrdinalIgnoreCase);
+    private bool isDisliked;
+    private bool isLoadingArtist;
+
+    protected override async Task OnInitializedAsync()
+    {
+        ReturnUrl = ArtistState.ReturnUrl;
+        if (string.IsNullOrEmpty(ReturnUrl))
+        {
+            ReturnUrl = "/";
+        }
+
+        savedArtistNames = Rec.ViewSaved()
+            .Select(a => a.Name)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        
+        if (ArtistState.SelectedArtist is not null)
+        {
+            await LoadArtistWithRecommendationsAsync(ArtistState.SelectedArtist, pushToHistory: false);
+        }
+    }
+
+    private static Artist ToArtist(Recommendation rec) => new(rec.Name, rec.Mbid, rec.Image);
+
+    private static string FormatScore(double score)
+    {
+        var percent = score <= 1.0 ? score * 100.0 : score;
+        return $"{percent:0.#}%";
+    }
+
+    private async Task ToggleSave(Artist target)
+    {
+        if (savedArtistNames.Contains(target.Name))
+        {
+            savedArtistNames.Remove(target.Name);
+            await Rec.UnsaveAsync(target.Name);
+        }
+        else
+        {
+            savedArtistNames.Add(target.Name);
+            await Rec.SaveAsync(target);
+        }
+    }
+
+    private async Task ToggleSaveRecommendation(Recommendation rec)
+    {
+        await ToggleSave(ToArtist(rec));
+    }
+
+    private void ToggleDislike()
+    {
+        isDisliked ^= true;
+    }
+
+    private void AddToCollections()
+    {
+        // Hook up your collection modal / flow here
+    }
+    
+    private async Task LoadArtistWithRecommendationsAsync(Artist targetArtist, bool pushToHistory)
+    {
+        isLoadingArtist = true;
+
+        try
+        {
+            var savedArtist = Rec.ViewSaved()
+                .FirstOrDefault(a => string.Equals(a.Name, targetArtist.Name, StringComparison.OrdinalIgnoreCase));
+
+            var resolvedArtist = savedArtist is not null && savedArtist.Recommendations is { Count: > 0 }
+                ? savedArtist
+                : await Rec.GetSimilarFromArtistAsync(targetArtist);
+
+            if (pushToHistory)
+            {
+                ArtistState.PushArtist(resolvedArtist);
+            }
+
+            DisplayArtist = resolvedArtist;
+        }
+        finally
+        {
+            isLoadingArtist = false;
+        }
+    }
+
+    private async Task OpenRecommendationAsync(Recommendation rec)
+    {
+        await LoadArtistWithRecommendationsAsync(ToArtist(rec), pushToHistory: true);
+    }
+
+    private void GoBack()
+    {
+        if (ArtistState.TryPopToPreviousArtist(out var previousArtist) && previousArtist is not null)
+        {
+            DisplayArtist = previousArtist;
+            return;
+        }
+
+        var exitUrl = ArtistState.ReturnUrl;
+        ArtistState.Clear();
+        Navigation.NavigateTo(exitUrl);
+    }
+}

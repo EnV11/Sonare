@@ -4,6 +4,8 @@
 @inject NavigationManager Navigation
 @inject WindowMgmtActions Window
 @inject RecommendationEngine Rec
+@inject ArtistNavState ArtistState
+@inject SearchResultsCache SearchCache
 
 <style>
     @@keyframes searchFadeIn {
@@ -92,7 +94,8 @@
                     {
                         var isSaved = savedArtistNames.Contains(artist.Name);
 
-                        <div class="group relative bg-neutral-900 border border-neutral-800 rounded-xl p-4 hover:border-neutral-700 transition-all cursor-pointer shadow-sm hover:shadow-lg">
+                        <div class="group relative bg-neutral-900 border border-neutral-800 rounded-xl p-4 hover:border-neutral-700 transition-all cursor-pointer shadow-sm hover:shadow-lg"
+                             @onclick="() => ArtistClicked(artist)">
                             <button type="button"
                                     @onclick:stopPropagation="true"
                                     @onclick="() => ToggleSave(artist)"
@@ -149,6 +152,12 @@
         await ExecuteSearchAsync(activeQuery);
     }
 
+    private void ArtistClicked(Artist artist)
+    {
+        ArtistState.OpenRoot(artist, Navigation.Uri);
+        Navigation.NavigateTo("/artist");
+    }
+    
     private async Task HandleSearchKeyDown(KeyboardEventArgs e)
     {
         if (e.Key == "Enter")
@@ -172,10 +181,18 @@
             return;
         }
 
+        if (SearchCache.TryGet(query, out var cachedResults))
+        {
+            searchResults = cachedResults;
+            isLoading = false;
+            return;
+        }
+
         isLoading = true;
         try
         {
             searchResults = await Rec.SearchAsync(query);
+            SearchCache.Set(query, searchResults);
         }
         finally
         {

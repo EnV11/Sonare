@@ -80,9 +80,6 @@ public class RecommendationEngine
 
                 // prepared for binding to UI Elements
                 results.Add(new Artist(name, mbid, image));
-
-                // temporary console output for troubleshooting
-                Console.WriteLine($"{name}\t-\t{mbid}");
             }
         }
 
@@ -282,48 +279,71 @@ public class RecommendationEngine
     /// <param name="artistInput">Artist object where recommendations is empty.</param>
     /// <returns>Full Artist object, containing recommendations.</returns>
     public async Task<Artist> GetSimilarFromArtistAsync(Artist artistInput)
+{
+    if (artistInput.Recommendations.Any()) return artistInput;
+
+    var url = $"https://ws.audioscrobbler.com/2.0/?" +
+              $"method=artist.getSimilar&artist={Uri.EscapeDataString(artistInput.Name)}" +
+              $"&limit=50&api_key={Uri.EscapeDataString(Configuration["LASTFM_API_KEY"] ?? string.Empty)}" +
+              $"&format=json";
+
+    using var response = await Httpclient.GetAsync(url, HttpCompletionOption.ResponseHeadersRead);
+    response.EnsureSuccessStatusCode();
+
+    await using var stream = await response.Content.ReadAsStreamAsync();
+    using var doc = await JsonDocument.ParseAsync(stream);
+
+    if (!doc.RootElement.TryGetProperty("similarartists", out var similarElement) ||
+        !similarElement.TryGetProperty("artist", out var artistArrayElement) ||
+        artistArrayElement.ValueKind != JsonValueKind.Array)
     {
-        if (artistInput.Recommendations.Any()) return artistInput;
-
-        var url = $"https://ws.audioscrobbler.com/2.0/?" +
-                  $"method=artist.getSimilar&artist={Uri.EscapeDataString(artistInput.Name)}" +
-                  $"&limit=50&api_key={Uri.EscapeDataString(Configuration["LASTFM_API_KEY"] ?? string.Empty)}" +
-                  $"&format=json";
-
-        using var response = await Httpclient.GetAsync(url, HttpCompletionOption.ResponseHeadersRead);
-        response.EnsureSuccessStatusCode();
-
-        await using var stream = await response.Content.ReadAsStreamAsync();
-        using var doc = await JsonDocument.ParseAsync(stream);
-
-        // if none of the properties exist, return as a failure
-        if (!doc.RootElement.TryGetProperty("similarartists", out var similarElement) ||
-            !similarElement.TryGetProperty("artist", out var artistArrayElement) ||
-            artistArrayElement.ValueKind != JsonValueKind.Array)
-        {
-            return artistInput;
-        }
-
-        // for every artist in the JsonElement array, extract the name, mbid and score
-        foreach (JsonElement artist in artistArrayElement.EnumerateArray())
-        {
-            var name = artist.GetProperty("name").GetString() ?? string.Empty;
-            var mbid = artist.TryGetProperty("mbid", out var mbidElement) && mbidElement.ValueKind != JsonValueKind.Null
-                ? mbidElement.GetString() ?? string.Empty
-                : string.Empty;
-
-            var match = 0.0d;
-            if (artist.TryGetProperty("match", out var matchElement))
-            {
-                double.TryParse(matchElement.GetString(), NumberStyles.Any, CultureInfo.InvariantCulture, out match);
-            }
-
-            artistInput.Recommendations.Add(new Recommendation(name, mbid, match, await Deezer.GetArtistImageAsync(name)));
-        }
-
-        // return the Artist object.
         return artistInput;
     }
+
+    var parsedItems = new List<(string Name, string Mbid, double Match)>();
+
+    foreach (JsonElement artist in artistArrayElement.EnumerateArray())
+    {
+        var name = artist.GetProperty("name").GetString() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            continue;
+        }
+
+        var mbid = artist.TryGetProperty("mbid", out var mbidElement) && mbidElement.ValueKind != JsonValueKind.Null
+            ? mbidElement.GetString() ?? string.Empty
+            : string.Empty;
+
+        var match = 0.0d;
+        if (artist.TryGetProperty("match", out var matchElement))
+        {
+            double.TryParse(matchElement.GetString(), NumberStyles.Any, CultureInfo.InvariantCulture, out match);
+        }
+
+        parsedItems.Add((name, mbid, match));
+    }
+
+    using var concurrencyGate = new SemaphoreSlim(8);
+
+    var recommendationTasks = parsedItems.Select(async item =>
+    {
+        await concurrencyGate.WaitAsync();
+        try
+        {
+            var image = await Deezer.GetArtistImageAsync(item.Name);
+            return new Recommendation(item.Name, item.Mbid, item.Match, image);
+        }
+        finally
+        {
+            concurrencyGate.Release();
+        }
+    });
+
+    var recommendations = await Task.WhenAll(recommendationTasks);
+    artistInput.Recommendations.AddRange(recommendations);
+
+    return artistInput;
+}
 
     /// <summary>
     /// Accumulate cached recommendations from each artist and normalise into a 0-100 score.
@@ -489,262 +509,5 @@ public class RecommendationEngine
         }
 
         // will be: RETURN (List<GlobalDislike>, List<LocalDislike>).
-    }
-
-    /// <summary>
-    /// Temporary procedure for testing functionality in console.
-    /// </summary>
-    public async Task Execute()
-    {
-        // MAIN PROGRAM LOOP
-        while (true)
-        {
-            Console.WriteLine("Do you want to:\n\t1. Search\n\t2. Save\n\t3. UnsaveAsync\n\t4. Create Collection\n\t5. Rename Collection\n\t6. Delete Collection\n\t7. Add artist to collection\n\t8. Remove artist from collection\n\t9. Get recommendations of artist\n\t10. DislikeAsync artist\n\t11. Un-DislikeAsync artist");
-            var userChoice = Console.ReadLine();
-            switch (userChoice)
-            {
-                case null:
-                    break;
-                default:
-                    return;
-                case "1":
-                {
-                    Console.WriteLine("Enter an artists name: ");
-                    var artistName = Console.ReadLine();
-                    if (artistName == null)
-                    {
-                        continue;
-                    }
-
-                    await SearchAsync(artistName);
-                    break;
-                }
-
-                case "2":
-                {
-                    Console.WriteLine("Enter an artists name: ");
-                    var artistName = Console.ReadLine();
-                    if (artistName == null)
-                    {
-                        continue;
-                    }
-
-                    var artistToSave = new Artist(artistName, "abcd_mbid", string.Empty);
-                    await SaveAsync(artistToSave);
-                    ViewSaved();
-                    break;
-                }
-
-                case "3":
-                {
-                    Console.WriteLine("Enter an artists name: ");
-                    var artistName = Console.ReadLine();
-                    if (artistName == null)
-                    {
-                        continue;
-                    }
-
-                    await UnsaveAsync(artistName);
-                    ViewSaved();
-                    break;
-                }
-
-                case "4":
-                {
-                    Console.WriteLine("Enter the name of your new collection: ");
-                    var collectionName = Console.ReadLine();
-                    if (collectionName == null)
-                    {
-                        continue;
-                    }
-
-                    await CreateCollectionAsync(collectionName);
-                    ViewCollections();
-                    break;
-                }
-
-                case "5":
-                {
-                    Console.WriteLine("Enter the previous name: ");
-                    var prevName = Console.ReadLine();
-                    if (prevName == null)
-                    {
-                        continue;
-                    }
-
-                    Console.WriteLine("Enter the new name: ");
-                    var nowName = Console.ReadLine();
-                    if (nowName == null)
-                    {
-                        continue;
-                    }
-
-                    await RenameCollectionAsync(prevName, nowName);
-                    ViewCollections();
-                    break;
-                }
-
-                case "6":
-                {
-                    Console.WriteLine("Enter a collection's name: ");
-                    var collectionName = Console.ReadLine();
-                    if (collectionName == null)
-                    {
-                        continue;
-                    }
-
-                    await DeleteCollectionAsync(collectionName);
-                    ViewCollections();
-                    break;
-                }
-
-                case "7":
-                {
-                    Console.WriteLine("Enter a collection's name: ");
-                    var collectionName = Console.ReadLine();
-                    if (collectionName == null)
-                    {
-                        continue;
-                    }
-
-                    Console.WriteLine("Enter an artist's name: ");
-                    var artistName = Console.ReadLine();
-                    if (artistName == null)
-                    {
-                        continue;
-                    }
-
-                    var artistInstance = new Artist(artistName, "abcd_mbid", string.Empty);
-
-                    await AddToCollectionAsync(collectionName, artistInstance);
-                    ViewCollections();
-                    break;
-                }
-
-                case "8":
-                {
-                    Console.WriteLine("Enter a collection's name: ");
-                    var collectionName = Console.ReadLine();
-                    if (collectionName == null)
-                    {
-                        continue;
-                    }
-
-                    Console.WriteLine("Enter an artist's name: ");
-                    var artistName = Console.ReadLine();
-                    if (artistName == null)
-                    {
-                        continue;
-                    }
-
-                    await RemoveFromCollectionAsync(collectionName, artistName);
-                    ViewCollections();
-                    break;
-                }
-
-                case "9":
-                {
-                    Console.WriteLine("Enter an artists name: ");
-                    var artistName = Console.ReadLine();
-                    if (artistName == null)
-                    {
-                        continue;
-                    }
-
-                    var artistInput = new Artist(artistName, "abcd_mbid", string.Empty);
-
-                    artistInput = await GetSimilarFromArtistAsync(artistInput);
-                    foreach (var rec in artistInput.Recommendations)
-                    {
-                        Console.WriteLine($"{rec.Name}, {rec.Mbid}, {rec.Score}");
-                    }
-
-                    break;
-                }
-
-                case "10":
-                {
-                    Console.WriteLine("Do you want to Global dislike or Local dislike (G/any): ");
-                    var globalChoice = Console.ReadLine();
-                    if (globalChoice == null)
-                    {
-                        globalChoice = "g";
-                    }
-                    else if (globalChoice.ToUpper() != "G")
-                    {
-                        globalChoice = "l";
-                    }
-
-                    Console.WriteLine("Enter an artist's name: ");
-                    var artistName = Console.ReadLine();
-                    if (artistName == null)
-                    {
-                        continue;
-                    }
-
-                    if (globalChoice.ToUpper() == "G")
-                    {
-                        await DislikeAsync(true, artistName);
-                        ViewDislikes();
-                        continue;
-                    }
-
-                    var localDislikeLocations = new List<string>();
-                    while (true)
-                    {
-                        Console.WriteLine("Enter a collections's name or \"q\" to stop");
-                        var collectionName = Console.ReadLine();
-
-                        if (collectionName?.ToUpper() == "Q")
-                        {
-                            break;
-                        }
-
-                        if (collectionName == null)
-                        {
-                            continue;
-                        }
-
-                        localDislikeLocations.Add(collectionName);
-                    }
-
-                    await DislikeAsync(false, artistName, localDislikeLocations);
-                    ViewDislikes();
-                    break;
-                }
-
-                case "11":
-                {
-                    Console.WriteLine("Do you want to Global un-dislike or Local un-dislike (G/any): ");
-                    var globalChoice = Console.ReadLine();
-                    if (globalChoice == null)
-                    {
-                        globalChoice = "g";
-                    }
-                    else if (globalChoice.ToUpper() != "G")
-                    {
-                        globalChoice = "l";
-                    }
-
-                    Console.WriteLine("Enter an artist's name: ");
-                    var artistName = Console.ReadLine();
-                    if (artistName == null)
-                    {
-                        continue;
-                    }
-
-                    if (globalChoice.ToUpper() == "G")
-                    {
-                        await UnDislikeAsync(true, artistName);
-                        ViewDislikes();
-                        continue;
-                    }
-
-                    await UnDislikeAsync(false, artistName);
-                    ViewDislikes();
-                    break;
-                }
-            }
-        }
     }
 }
